@@ -232,6 +232,7 @@ func (h *Handler) MetaCallback(c *gin.Context) {
 		c.Redirect(http.StatusFound, h.liveBack("error"))
 		return
 	}
+	fbUserID, _ := h.Meta.MeID(ctx, userToken) // for Meta's data deletion callback
 	pages, err := h.Meta.Pages(ctx, userToken)
 	if err != nil || len(pages) == 0 {
 		log.Printf("meta: pages for %s: %v (%d)", accountID, err, len(pages))
@@ -245,7 +246,7 @@ func (h *Handler) MetaCallback(c *gin.Context) {
 			return
 		}
 		if err := db.SaveMetaPage(ctx, h.Accounts, db.MetaPage{PageID: p.ID, AccountID: accountID, Name: p.Name, Picture: p.Picture,
-			IGUserID: p.IGUserID, Token: sealed}, userID); err != nil {
+			IGUserID: p.IGUserID, Token: sealed, FBUserID: fbUserID}, userID); err != nil {
 			log.Printf("meta: save page %s: %v", p.ID, err)
 		}
 	}
