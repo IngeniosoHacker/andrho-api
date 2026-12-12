@@ -81,6 +81,17 @@ func New(accounts, tracker *pgxpool.Pool, rdb *redis.Client, cfg *config.Config)
 		}
 		cancel()
 	}
+	if accounts != nil {
+		// meta jobs that waited for Meta's approval now wait for the owner
+		// (Conectar Meta: the panel or a single-use link).
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if n, err := db.MoveMetaJobsToClient(ctx, accounts, provision.StatusWaitingClient, provision.MetaConnectDetail); err != nil {
+			log.Printf("meta: move jobs: %v", err)
+		} else if n > 0 {
+			log.Printf("meta: %d jobs now wait for the owner to connect", n)
+		}
+		cancel()
+	}
 	h.AI = ai.New(cfg.AnthropicAPIKey, cfg.AnthropicModel, func(ctx context.Context, u ai.Usage) {
 		// Detached: the request's context may be gone by the time we write.
 		err := db.RecordTokenUsage(context.WithoutCancel(ctx), accounts, db.TokenUsage{

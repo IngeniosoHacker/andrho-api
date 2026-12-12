@@ -351,7 +351,14 @@ func (h *Handler) selectPage(ctx context.Context, accountID, pageID string) erro
 	if subErr != nil {
 		log.Printf("meta: subscribe %s: %v", pageID, subErr)
 	}
-	return db.SelectMetaPage(ctx, h.Accounts, accountID, pageID, subErr == nil)
+	if err := db.SelectMetaPage(ctx, h.Accounts, accountID, pageID, subErr == nil); err != nil {
+		return err
+	}
+	// The signup's "Facebook e Instagram" job is done once a Page is chosen.
+	if err := db.FinishMetaJob(ctx, h.Accounts, accountID, "Conectada: "+page.Name); err != nil {
+		log.Printf("meta: finish job for %s: %v", accountID, err)
+	}
+	return nil
 }
 
 // LiveSelectPage handles PUT /live/meta/page (admin+): {page_id}.

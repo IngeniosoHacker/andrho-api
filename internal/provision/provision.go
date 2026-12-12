@@ -191,8 +191,7 @@ func (p *Provisioner) Plan(ctx context.Context, acc Account, req Request, brief 
 		specs = append(specs, spec{"website", StatusPending, "Tu sitio web, hecho por Creators", brief})
 	}
 	if req.Meta != "" {
-		specs = append(specs, spec{"meta", StatusWaitingMeta,
-			"La conexión con Facebook e Instagram se activa cuando Meta apruebe a AndRho como Tech Provider.", map[string]string{"meta": req.Meta}})
+		specs = append(specs, spec{"meta", StatusWaitingClient, MetaConnectDetail, map[string]string{"meta": req.Meta}})
 	}
 
 	jobs := []db.ProvisioningJob{}
@@ -406,6 +405,11 @@ func str(v any) string {
 
 // WhatsAppConnectDetail is the whatsapp job's text while it waits for the
 // store.
+// MetaConnectDetail is the meta job's text while it waits for the owner
+// to connect the Page (the panel's "Conectar aquí", or the single-use link
+// AndRho sends; handlers/meta_connect.go). It's done when a Page is chosen.
+const MetaConnectDetail = "Conecta tu Facebook e Instagram desde el panel: sección Facebook e Instagram → Conectar aquí, o con el enlace que te enviamos."
+
 const WhatsAppConnectDetail = "Conecta tu WhatsApp desde el panel: Configuración → WhatsApp de tu negocio. Tus compradores verán tu nombre y tu número."
 
 func jobEventText(kind, status string) string {

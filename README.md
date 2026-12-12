@@ -269,6 +269,13 @@ growth, wants order/control, runs on paper, scattered data, company size,
 breadth of areas…), each plan has a weight per signal, the highest weighted
 sum wins (ties go to the broader plan) and the strongest signals become the
 `reasons`. Tuned with the profiles in `recommend_test.go`.
+Selling through a Facebook or Instagram page (`salesMethods` has `redes`
+and `socialNetworks` has `facebook` or `instagram`) is its own signal
+(`socialSelling`). In `/analyzer/suggest`, when affordability
+(`internal/afford`) leaves such a business on a plan without the Social
+capability, `socialFloor` (`handlers/analyzer.go`) recommends the first plan
+that has it if the business can stretch to it (`p_stretch` ≥ 0.5); if not,
+the plan stays and `afford_reason` says where Facebook and Instagram start.
 
 ### `GET /progress`
 
@@ -327,7 +334,7 @@ the background:
 | `erp` | Odoo + PostgreSQL on the VPS (`VPS/odoo/provision-client.sh` over SSH, `ODOO_MODULES` = the list above, image built from `andrho_odoo`); the access is stored in `odoo_connections`, password encrypted with `SECRETS_KEY` | `VPS_*` (`esperando_vps`) |
 | `whatsapp` | With `WHATSAPP_EMBEDDED_SIGNUP_ENABLED`: waits for the store to connect its number from the dashboard (`esperando_cliente`), then shows the connection's progress; at start-up, jobs left in `esperando_meta` move there. Without it: the client in AndRho's WhatsApp solution (`VPS/whatsapp/register-client.sh`) | the store (`esperando_cliente`), or the VPS then Meta (`esperando_meta`) |
 | `website` | The client's site (its own Railway service, see **Websites**) and a website task for Creators (`creator_tasks`) with the brand brief, assigned by the matching. Only when the plan or the `sitio_web_basico` add-on includes a website; otherwise the site is recorded as `offered` and starts by itself when the plan changes (`PATCH /account/plan`) | Railway (background) |
-| `meta` | Nothing yet | Meta's Tech Provider approval |
+| `meta` | Waits for the owner to connect the Page (`esperando_cliente`: the panel's "Conectar aquí" or a single-use link, see Conectar Meta); done (`listo`) when a Page is chosen. At start-up, jobs left in `esperando_meta` move to `esperando_cliente` | the owner |
 
 While the `erp` job runs, the script's `PROGRESS <0-100> <text>` lines
 update the job's `progress` and `detail`, so the dashboard shows how far the
@@ -740,7 +747,10 @@ the plan's monthly quota (`quota_reached` tells when one was held back).
 analysis, each account has a type: `servicios` (plumbing, electricity,
 workshops…), `restaurantes` (food) or `ventas` (reselling products it
 doesn't make); manufacturing has none for now. It's inferred at signup from
-the sectors (or the description) and changed with `GET|PUT
+the sectors (or the description); `business.ClassifyAnswers` makes it
+`en_vivo` ("Vende en redes") instead of `ventas` or none when the business
+sells through its Facebook or Instagram page, or its description talks
+about lives, Marketplace or selling "por redes" and changed with `GET|PUT
 /account/business-type` (admin+). A type adds, after the analysis' own
 picks, the modules businesses like it use (`type_modules` in the analyzer's
 result), its Odoo apps to the ERP (e.g. `pos_restaurant`, `project`), the

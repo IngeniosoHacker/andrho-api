@@ -10,6 +10,7 @@ import (
 
 	"github.com/IngeniosoHacker/andrho-api/internal/afford"
 	"github.com/IngeniosoHacker/andrho-api/internal/analyzer"
+	"github.com/IngeniosoHacker/andrho-api/internal/business"
 	"github.com/IngeniosoHacker/andrho-api/internal/plans"
 	"github.com/IngeniosoHacker/andrho-api/internal/recommend"
 )
@@ -103,5 +104,34 @@ func (h *Handler) withAffordability(ctx context.Context, res *analyzer.Result, r
 	if plans.Rank(r.Recommended) < plans.Rank(res.Recommended) {
 		res.AffordReason = afford.Reason(r, res.Recommended)
 		res.Recommend(r.Recommended)
+	}
+	socialFloor(res, r, business.SellsOnSocial(a.SalesMethods, a.SocialNetworks) || res.BusinessType == "en_vivo")
+}
+
+// socialFloor: a business that sells on Facebook or Instagram shouldn't be
+// sent to a plan where that section is locked when it can stretch to the
+// first plan that has it (P at 85% of its cost, afford's "con esfuerzo").
+// When it can't, the plan stays and the reason says where Facebook and
+// Instagram start.
+func socialFloor(res *analyzer.Result, r afford.Result, sellsOnSocial bool) {
+	if !sellsOnSocial {
+		return
+	}
+	if p, ok := plans.Get(res.Recommended); !ok || p.Caps.Social {
+		return
+	}
+	for _, p := range plans.All() {
+		if !p.Caps.Social {
+			continue
+		}
+		for _, o := range r.Plans {
+			if o.ID == p.ID && o.PStretch >= afford.Threshold {
+				res.Recommend(p.ID)
+				res.AffordReason = "Vendes por Facebook e Instagram y " + p.Name + " es el primer plan que los incluye: con un pequeño esfuerzo, tu negocio lo puede sostener."
+				return
+			}
+		}
+		res.AffordReason = strings.TrimSpace(res.AffordReason + " Facebook e Instagram empiezan en " + p.Name + ": cuando puedas, ese es tu siguiente paso.")
+		return
 	}
 }

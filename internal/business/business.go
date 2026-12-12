@@ -22,7 +22,10 @@
 // description) and the owner can change it in Configuración.
 package business
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Profile is one type of business.
 type Profile struct {
@@ -228,6 +231,37 @@ var keywords = map[string][]string{
 // constructionWords mark a construction business even when the signup's
 // sectors say "servicios" (a contractor sells its work).
 var constructionWords = []string{"constructora", "construcción", "construccion", "obra gris", "albañil", "contratista de obra", "obras civiles", "remodelaci"}
+
+// SellsOnSocial: the signup says it sells through social networks and has
+// a Facebook or Instagram page, the business "Vende en redes" is for
+// (the Page's posts, catalog and lives are what AndRho runs for it).
+func SellsOnSocial(salesMethods, socialNetworks []string) bool {
+	return slices.Contains(salesMethods, "redes") &&
+		(slices.Contains(socialNetworks, "facebook") || slices.Contains(socialNetworks, "instagram"))
+}
+
+// ClassifyAnswers is Classify plus what the survey says about selling on
+// social networks: a business that would otherwise be "ventas" (or have
+// no type) is "Vende en redes" when it sells through its Facebook or
+// Instagram page, or when its description talks about lives, Marketplace
+// or selling "por redes" (read even when sectors were given: those words
+// only fit that type). Restaurants, services and construction keep theirs.
+func ClassifyAnswers(sectors, salesMethods, socialNetworks []string, description string) string {
+	t := Classify(sectors, description)
+	if t != "" && t != "ventas" {
+		return t
+	}
+	if SellsOnSocial(salesMethods, socialNetworks) {
+		return "en_vivo"
+	}
+	d := strings.ToLower(description)
+	for _, w := range keywords["en_vivo"] {
+		if strings.Contains(d, w) {
+			return "en_vivo"
+		}
+	}
+	return t
+}
 
 // Classify infers the type from the signup's sectors, or from the
 // description when there are none. "" = no type (the analysis decides).

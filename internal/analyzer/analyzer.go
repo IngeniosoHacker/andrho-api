@@ -108,7 +108,7 @@ func typeReasons(res *Result, typ string, added []string) {
 // Analyze builds the needs and the packages for a's answers.
 func Analyze(a recommend.Answers) Result {
 	rec := recommend.Recommend(a)
-	typ := business.Classify(a.Sectors, "")
+	typ := business.ClassifyAnswers(a.Sectors, a.SalesMethods, a.SocialNetworks, "")
 	needs, added := withType(ruleNeeds(a), typ)
 	res := build(needs, planByRecommendation[rec.Plan], rec.Reasons)
 	typeReasons(&res, typ, added)

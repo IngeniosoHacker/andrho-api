@@ -23,6 +23,7 @@ import (
 	"github.com/IngeniosoHacker/andrho-api/internal/config"
 	"github.com/IngeniosoHacker/andrho-api/internal/db"
 	"github.com/IngeniosoHacker/andrho-api/internal/meta"
+	"github.com/IngeniosoHacker/andrho-api/internal/provision"
 	"github.com/IngeniosoHacker/andrho-api/internal/middleware"
 	"github.com/IngeniosoHacker/andrho-api/internal/secret"
 )
@@ -77,6 +78,23 @@ func TestMetaConnectLink(t *testing.T) {
 	}
 	acc, user := newAccount("plataforma")
 	baseAcc, baseUser := newAccount("base")
+	// The signup's "Facebook e Instagram" job, as an account from before
+	// Conectar Meta left it: it moves to the owner, then is done on select.
+	metaJob := uuid.NewString()
+	if _, err := db.CreateProvisioningJob(ctx, pool, db.ProvisioningJob{ID: metaJob, AccountID: acc, Kind: "meta", Status: provision.StatusWaitingMeta}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.MoveMetaJobsToClient(ctx, pool, provision.StatusWaitingClient, provision.MetaConnectDetail); err != nil || n < 1 {
+		t.Fatalf("move meta jobs: %d %v", n, err)
+	}
+	jobStatus := func() string {
+		var st string
+		_ = pool.QueryRow(ctx, `SELECT status FROM provisioning_jobs WHERE id = $1`, metaJob).Scan(&st)
+		return st
+	}
+	if st := jobStatus(); st != provision.StatusWaitingClient {
+		t.Fatalf("meta job before connecting: %s", st)
+	}
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -173,6 +191,9 @@ func TestMetaConnectLink(t *testing.T) {
 	p, err := db.SelectedMetaPage(ctx, pool, acc)
 	if err != nil || p.PageID != "PG1" || p.IGUserID != "IG1" {
 		t.Fatalf("selected %+v %v", p, err)
+	}
+	if st := jobStatus(); st != provision.StatusDone {
+		t.Fatalf("meta job after choosing the Page: %s", st)
 	}
 	// Someone else's select token can't pick this account's Page.
 	if w := do("POST", "/public/meta/link/pages", map[string]string{"s": h.signSelect(baseAcc, "nope"), "page_id": "PG2"}); w.Code != http.StatusGone {
