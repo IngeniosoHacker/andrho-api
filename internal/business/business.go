@@ -138,8 +138,10 @@ var Profiles = map[string]Profile{
 
 func init() {
 	Profiles["en_vivo"] = Profile{
-		Key: "en_vivo", Name: "Vende en vivo",
-		Description: "Negocios que venden por lives de Facebook e Instagram: muestran, la gente comenta y se aparta.",
+		// "Vende en redes" (2026-12-12): lives, posts, Marketplace and the
+		// catalog. The key stays en_vivo so no account has to migrate.
+		Key: "en_vivo", Name: "Vende en redes",
+		Description: "Negocios que venden por Facebook e Instagram: lives, publicaciones, Marketplace y catálogo.",
 		Examples:    []string{"ropa", "pacas", "cosméticos", "accesorios", "artículos para el hogar"},
 		Modules:     []string{"inventario", "redes", "clientes"},
 		// andrho_live_sale isn't listed: it's installed the first time the
@@ -220,7 +222,7 @@ var keywords = map[string][]string{
 	"restaurantes": {"restaurante", "comedor", "cafeter", "cocina", "comida", "pizzer", "panader", "food truck", "platillo", "almuerzo", "menú"},
 	"servicios":    {"plomer", "electric", "taller", "limpieza", "consultor", "instalac", "reparac", "mantenimiento", "servicio", "clínica", "clinica", "salón", "barber", "fumiga", "jardiner", "carpinter"},
 	"ventas":       {"tienda", "vendo", "venta de", "vendemos", "abarrot", "ferreter", "boutique", "distribui", "importa", "revend", "catálogo", "catalogo"},
-	"en_vivo":      {"en vivo", "lives", "transmisi", "pacas", "paca"},
+	"en_vivo":      {"en vivo", "lives", "transmisi", "pacas", "paca", "marketplace", "por facebook", "por instagram", "por redes"},
 }
 
 // constructionWords mark a construction business even when the signup's

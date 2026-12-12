@@ -307,3 +307,15 @@ func TestOwnNumber(t *testing.T) {
 		t.Fatalf("the add-on gives the control on the own number: %+v", c)
 	}
 }
+
+func TestSocialPostsByPlan(t *testing.T) {
+	want := map[string]int{"base": 0, "plataforma": 20, "despegue": Unlimited, "en_orbita": Unlimited, "galaxy": Unlimited}
+	for id, n := range want {
+		if got := Effective(id, nil).SocialPosts; got != n {
+			t.Fatalf("%s: %d posts, want %d", id, got, n)
+		}
+		if got := Effective(id, nil).Social; got != (id != "base") {
+			t.Fatalf("%s: social %v", id, got)
+		}
+	}
+}

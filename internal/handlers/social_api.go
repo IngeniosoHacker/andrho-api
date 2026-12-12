@@ -35,6 +35,23 @@ func (h *Handler) facebookFeature(ctx context.Context, accountID string) (featur
 	return featureState{Available: caps.Social, Enabled: caps.Social}, nil
 }
 
+// socialPostsLeft is how many posts the account may still approve this
+// month (plan's SocialPosts; -1 = unlimited, reported as a large number).
+func (h *Handler) socialPostsLeft(ctx context.Context, accountID string) (left, limit int, err error) {
+	caps, err := h.accountCaps(ctx, accountID)
+	if err != nil {
+		return 0, 0, err
+	}
+	if caps.SocialPosts < 0 {
+		return 1 << 30, -1, nil
+	}
+	used, err := db.CountSocialPostsThisMonth(ctx, h.Accounts, accountID)
+	if err != nil {
+		return 0, 0, err
+	}
+	return caps.SocialPosts - used, caps.SocialPosts, nil
+}
+
 func (h *Handler) socialGate(c *gin.Context) (accountID, userID string, ok bool) {
 	claims, okc := currentClaims(c)
 	if !okc {
@@ -81,6 +98,12 @@ func (h *Handler) SocialStatus(c *gin.Context) {
 	}
 	live, _ := h.liveFeature(ctx, accountID)
 	out["live_sale"] = live
+	if left, limit, err := h.socialPostsLeft(ctx, accountID); err == nil {
+		out["posts_limit"], out["posts_left"] = limit, max(0, left)
+		if limit < 0 {
+			out["posts_left"] = -1
+		}
+	}
 	c.JSON(http.StatusOK, out)
 }
 

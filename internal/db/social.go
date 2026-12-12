@@ -90,3 +90,14 @@ func FinishScheduledPost(ctx context.Context, pool *pgxpool.Pool, id int64, stat
 	_, err := pool.Exec(ctx, `UPDATE meta_scheduled_posts SET status = $2, error = $3 WHERE id = $1`, id, status, errText)
 	return err
 }
+
+// CountSocialPostsThisMonth counts the "publícalo" suggestions accepted this
+// month (a failed one goes back to sugerida and doesn't count).
+func CountSocialPostsThisMonth(ctx context.Context, pool *pgxpool.Pool, accountID string) (int, error) {
+	var n int
+	err := pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM suggestions
+		 WHERE account_id = $1 AND action->>'type' = 'meta_post'
+		   AND status IN ('aceptada_en_proceso', 'terminada') AND updated_at >= date_trunc('month', now())`, accountID).Scan(&n)
+	return n, err
+}
