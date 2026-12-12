@@ -742,6 +742,10 @@ CREATE TABLE IF NOT EXISTS meta_accounts (
   connected_by UUID,
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- fb_user_id: who logged in. A different person reconnecting may not
+-- manage the business and catalog of the previous one, so those are
+-- cleared and found (or created) again for the new login.
+ALTER TABLE meta_accounts ADD COLUMN IF NOT EXISTS fb_user_id TEXT NOT NULL DEFAULT '';
 -- Instagram can't schedule through the API: approved posts for later wait
 -- here and AndRho publishes them when due (SocialLoop). odoo_post_id is
 -- the andrho.social.post that records it in the ERP.
@@ -759,6 +763,10 @@ CREATE TABLE IF NOT EXISTS meta_scheduled_posts (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_meta_scheduled_due ON meta_scheduled_posts (publish_at) WHERE status = 'pending';
+-- When a post was taken for publishing: one left 'publishing' longer than
+-- that was interrupted (a redeploy) and is marked failed, never retried
+-- (it may have gone out).
+ALTER TABLE meta_scheduled_posts ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
 
 -- "Conectar Meta" by link (Phase 3): the panel makes a signed, single-use
 -- link tied to the account, valid 72 h, that the owner opens on their

@@ -307,6 +307,7 @@ func (h *Handler) socialPost(ctx context.Context, cl *odoo.Client, accountID str
 		return v
 	}
 	done := []string{}
+	igFailed := false
 	wantFB, wantIG := false, false
 	for _, ch := range act.Channels {
 		wantFB = wantFB || ch == "facebook"
@@ -340,7 +341,18 @@ func (h *Handler) socialPost(ctx context.Context, cl *odoo.Client, accountID str
 			}
 			if _, err := db.QueueScheduledPost(ctx, h.Accounts, db.ScheduledPost{AccountID: accountID, PageID: page.PageID, IGID: page.IGUserID,
 				Caption: caption, ProductIDs: pids, PublishAt: at, OdooPostID: odooID}); err != nil {
-				return "", err
+				// The ERP record must not stay "Programada" for a post that
+				// will never go out.
+				vals["state"], vals["error"] = "failed", err.Error()
+				if odooID > 0 {
+					socialSetResult(ctx, cl, odooID, map[string]any{"state": "failed", "error": err.Error()})
+				}
+				// The Page already has it: report what was done instead of
+				// failing, or accepting again would post it twice there.
+				if len(done) == 0 {
+					return "", err
+				}
+				log.Printf("social: queue IG post for %s: %v", accountID, err)
 			}
 		} else {
 			mediaID, err := h.igPublish(ctx, accountID, page.IGUserID, page.token, caption, ids)
@@ -357,14 +369,20 @@ func (h *Handler) socialPost(ctx context.Context, cl *odoo.Client, accountID str
 		}
 		if vals["state"] != "failed" {
 			done = append(done, "Instagram")
+		} else {
+			igFailed = true
 		}
 	}
 	what := plural(len(withPhoto), "producto", "productos")
-	if at.IsZero() {
-		return fmt.Sprintf("Listo: publicamos %s en %s. Queda registrado en tu ERP (Redes sociales → Publicaciones).", what, strings.Join(done, " y ")), nil
+	note := ""
+	if igFailed {
+		note = " En Instagram no se pudo: el detalle queda en tu ERP."
 	}
-	return fmt.Sprintf("Listo: programamos %s en %s para el %s. Queda registrado en tu ERP (Redes sociales → Publicaciones).",
-		what, strings.Join(done, " y "), at.In(time.FixedZone("GT", -6*3600)).Format("02/01 a las 15:04")), nil
+	if at.IsZero() {
+		return fmt.Sprintf("Listo: publicamos %s en %s. Queda registrado en tu ERP (Redes sociales → Publicaciones).%s", what, strings.Join(done, " y "), note), nil
+	}
+	return fmt.Sprintf("Listo: programamos %s en %s para el %s. Queda registrado en tu ERP (Redes sociales → Publicaciones).%s",
+		what, strings.Join(done, " y "), at.In(time.FixedZone("GT", -6*3600)).Format("02/01 a las 15:04"), note), nil
 }
 
 func (h *Handler) igPublish(ctx context.Context, accountID, igUserID, token, caption string, productIDs []int) (string, error) {
@@ -478,38 +496,66 @@ func (h *Handler) publishDue(ctx context.Context) {
 	if !h.Meta.Enabled() {
 		return
 	}
+	// Interrupted ones (a redeploy mid-publish): failed, the owner and the
+	// ERP are told; not retried, since Instagram may already have them.
+	if stuck, err := db.FailStuckScheduledPosts(ctx, h.Accounts, 15*time.Minute); err != nil {
+		log.Printf("social: stuck posts: %v", err)
+	} else {
+		for _, p := range stuck {
+			if cl, err := h.odooFor(ctx, p.AccountID); err == nil {
+				socialSetResult(ctx, cl, p.OdooPostID, map[string]any{"state": "failed", "error": "Se interrumpió al publicar; revisa tu Instagram y prográmala otra vez si no salió."})
+			}
+			_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), p.AccountID, nil, "social_failed", "Una publicación programada en Instagram se interrumpió: revisa si salió.")
+		}
+	}
 	due, err := db.ClaimDueScheduledPosts(ctx, h.Accounts, time.Now(), 20)
 	if err != nil {
 		log.Printf("social: due posts: %v", err)
 		return
 	}
-	for _, p := range due {
-		ids := make([]int, len(p.ProductIDs))
-		for i, id := range p.ProductIDs {
-			ids[i] = int(id)
-		}
-		var cl *odoo.Client
-		if c, err := h.odooFor(ctx, p.AccountID); err == nil {
-			cl = c
-		}
-		page, err := h.pageFor(ctx, p.PageID)
-		var mediaID string
-		if err == nil {
-			mediaID, err = h.igPublish(ctx, p.AccountID, p.IGID, page.token, p.Caption, ids)
-		}
-		if err != nil {
-			log.Printf("social: scheduled post %d: %v", p.ID, err)
-			_ = db.FinishScheduledPost(ctx, h.Accounts, p.ID, "failed", err.Error())
-			if cl != nil {
-				socialSetResult(ctx, cl, p.OdooPostID, map[string]any{"state": "failed", "error": err.Error()})
+	for i, p := range due {
+		if ctx.Err() != nil {
+			// Shutting down: what wasn't started goes back to the queue.
+			for _, rest := range due[i:] {
+				_ = db.ReleaseScheduledPost(context.WithoutCancel(ctx), h.Accounts, rest.ID)
 			}
-			_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), p.AccountID, nil, "social_failed", "No pudimos publicar en Instagram la publicación programada.")
-			continue
+			return
 		}
-		_ = db.FinishScheduledPost(ctx, h.Accounts, p.ID, "published", "")
+		h.publishScheduled(ctx, p)
+	}
+}
+
+// publishScheduled publishes one claimed post. It runs on a context cut
+// off from shutdown (with its own limit), so a redeploy doesn't leave it
+// half done: Railway's grace period lets it finish and record the result.
+func (h *Handler) publishScheduled(parent context.Context, p db.ScheduledPost) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 3*time.Minute)
+	defer cancel()
+	ids := make([]int, len(p.ProductIDs))
+	for i, id := range p.ProductIDs {
+		ids[i] = int(id)
+	}
+	var cl *odoo.Client
+	if c, err := h.odooFor(ctx, p.AccountID); err == nil {
+		cl = c
+	}
+	page, err := h.pageFor(ctx, p.PageID)
+	var mediaID string
+	if err == nil {
+		mediaID, err = h.igPublish(ctx, p.AccountID, p.IGID, page.token, p.Caption, ids)
+	}
+	if err != nil {
+		log.Printf("social: scheduled post %d: %v", p.ID, err)
+		_ = db.FinishScheduledPost(ctx, h.Accounts, p.ID, "failed", err.Error())
 		if cl != nil {
-			socialSetResult(ctx, cl, p.OdooPostID, map[string]any{"state": "published", "external_id": mediaID, "published_at": odooTime(time.Now())})
+			socialSetResult(ctx, cl, p.OdooPostID, map[string]any{"state": "failed", "error": err.Error()})
 		}
+		_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), p.AccountID, nil, "social_failed", "No pudimos publicar en Instagram la publicación programada.")
+		return
+	}
+	_ = db.FinishScheduledPost(ctx, h.Accounts, p.ID, "published", "")
+	if cl != nil {
+		socialSetResult(ctx, cl, p.OdooPostID, map[string]any{"state": "published", "external_id": mediaID, "published_at": odooTime(time.Now())})
 	}
 }
 

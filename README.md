@@ -561,6 +561,10 @@ It can be done from the panel or from a link (`meta_connect.go`):
   `DASHBOARD_URL`), valid **72 h**, **single use**, tied to the account;
   only its SHA-256 is stored (`meta_connect_links`) and creating one revokes
   the account's unused ones. `DELETE /meta/links` revokes them.
+  A login that fails at Meta (error, no Pages) doesn't use the link up.
+- `PUT /meta/page` (admin, Social capability): `{page_id}` picks the Page
+  AndRho posts on when the login brought several (the panel's Facebook e
+  Instagram section; `PUT /live/meta/page` is the same for live sales).
 - The page (`andrho-tracker-dashboard/web/conectar/meta/`, `noindex`) reads
   `GET /public/meta/link?t=` (company, status, each permission in plain
   words) and `POST /public/meta/link/start {t}` gives the login URL; the

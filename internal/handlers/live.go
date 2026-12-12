@@ -271,6 +271,11 @@ func (h *Handler) MetaCallback(c *gin.Context) {
 		_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, nil, "meta_link_used", "Se usó el enlace para conectar Facebook ("+link.Via+")")
 		if err := h.saveMetaLogin(ctx, accountID, userID, c.Query("code")); err != nil {
 			log.Printf("meta: link login for %s: %v", accountID, err)
+			// Claimed first so two logins can't race on it; released so a
+			// failed login doesn't use the owner's link up.
+			if rerr := db.ReleaseMetaLink(ctx, h.Accounts, linkID); rerr != nil {
+				log.Printf("meta: release link %s: %v", linkID, rerr)
+			}
 			c.Redirect(http.StatusFound, h.linkBack(metaLoginResult(err), ""))
 			return
 		}
@@ -301,14 +306,14 @@ func (h *Handler) saveMetaLogin(ctx context.Context, accountID, userID, code str
 	if err != nil {
 		return fmt.Errorf("exchange code: %w", err)
 	}
+	fbUserID, _ := h.Meta.MeID(ctx, userToken) // for Meta's data deletion callback
 	// The user token is what manages the catalog (social.go); sealed, like
 	// the Page tokens.
 	if sealedUser, err := h.Secrets.Seal(userToken); err == nil {
-		if err := db.SaveMetaUserToken(ctx, h.Accounts, accountID, sealedUser, userID); err != nil {
+		if err := db.SaveMetaUserToken(ctx, h.Accounts, accountID, sealedUser, userID, fbUserID); err != nil {
 			log.Printf("meta: save user token for %s: %v", accountID, err)
 		}
 	}
-	fbUserID, _ := h.Meta.MeID(ctx, userToken) // for Meta's data deletion callback
 	pages, err := h.Meta.Pages(ctx, userToken)
 	if err != nil {
 		return fmt.Errorf("pages: %w", err)

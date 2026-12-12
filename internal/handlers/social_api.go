@@ -36,8 +36,9 @@ func (h *Handler) facebookFeature(ctx context.Context, accountID string) (featur
 }
 
 // socialPostsLeft is how many posts the account may still approve this
-// month (plan's SocialPosts; -1 = unlimited, reported as a large number).
-func (h *Handler) socialPostsLeft(ctx context.Context, accountID string) (left, limit int, err error) {
+// month (plan's SocialPosts; -1 = unlimited, reported as a large number),
+// not counting the suggestion `except` (the one being accepted).
+func (h *Handler) socialPostsLeft(ctx context.Context, accountID, except string) (left, limit int, err error) {
 	caps, err := h.accountCaps(ctx, accountID)
 	if err != nil {
 		return 0, 0, err
@@ -45,7 +46,7 @@ func (h *Handler) socialPostsLeft(ctx context.Context, accountID string) (left, 
 	if caps.SocialPosts < 0 {
 		return 1 << 30, -1, nil
 	}
-	used, err := db.CountSocialPostsThisMonth(ctx, h.Accounts, accountID)
+	used, err := db.CountSocialPostsThisMonth(ctx, h.Accounts, accountID, except)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -98,7 +99,7 @@ func (h *Handler) SocialStatus(c *gin.Context) {
 	}
 	live, _ := h.liveFeature(ctx, accountID)
 	out["live_sale"] = live
-	if left, limit, err := h.socialPostsLeft(ctx, accountID); err == nil {
+	if left, limit, err := h.socialPostsLeft(ctx, accountID, ""); err == nil {
 		out["posts_limit"], out["posts_left"] = limit, max(0, left)
 		if limit < 0 {
 			out["posts_left"] = -1

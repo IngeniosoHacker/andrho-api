@@ -274,6 +274,11 @@ func (h *Handler) Register(c *gin.Context) {
 	pr.FillType(businessType, hasWebsite)
 	// Parte B: the site is always offered, but only built (service + Creator
 	// task) when the plan or an add-on includes it.
+	// Facebook e Instagram is locked on plans without Social: no job that
+	// could never finish (it appears in the panel once the plan has it).
+	if !checkout.Caps.Social {
+		pr.Meta = ""
+	}
 	siteOffered := false
 	if pr.WebPage != nil && *pr.WebPage && !checkout.Caps.Website {
 		no := false

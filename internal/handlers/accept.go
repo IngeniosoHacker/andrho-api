@@ -69,7 +69,7 @@ func (h *Handler) acceptSuggestion(ctx context.Context, accountID string, s db.S
 			return nil, fmt.Errorf("%w: Facebook e Instagram vienen desde el plan Plataforma.", errPlanFeature)
 		}
 		if act.Type == "meta_post" {
-			if left, limit, err := h.socialPostsLeft(ctx, accountID); err != nil {
+			if left, limit, err := h.socialPostsLeft(ctx, accountID, s.ID); err != nil {
 				return nil, err
 			} else if left <= 0 {
 				return nil, fmt.Errorf("%w: Ya usaste las %d publicaciones de este mes. Desde el plan Despegue no tienen límite.", errPlanFeature, limit)

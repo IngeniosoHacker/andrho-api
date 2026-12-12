@@ -18,11 +18,17 @@ type MetaAccount struct {
 }
 
 // SaveMetaUserToken stores (or refreshes) the business's sealed user token.
-func SaveMetaUserToken(ctx context.Context, pool *pgxpool.Pool, accountID string, sealed []byte, connectedBy string) error {
+// fbUserID is who logged in; when a different Facebook user reconnects,
+// the business and catalog of the previous login are forgotten (the new
+// token may not manage them) and found again on the next catalog sync.
+func SaveMetaUserToken(ctx context.Context, pool *pgxpool.Pool, accountID string, sealed []byte, connectedBy, fbUserID string) error {
 	_, err := pool.Exec(ctx,
-		`INSERT INTO meta_accounts (account_id, user_token, connected_by) VALUES ($1, $2, NULLIF($3, '')::uuid)
-		 ON CONFLICT (account_id) DO UPDATE SET user_token = $2, connected_by = NULLIF($3, '')::uuid, updated_at = now()`,
-		accountID, sealed, connectedBy)
+		`INSERT INTO meta_accounts (account_id, user_token, connected_by, fb_user_id) VALUES ($1, $2, NULLIF($3, '')::uuid, $4)
+		 ON CONFLICT (account_id) DO UPDATE SET user_token = $2, connected_by = NULLIF($3, '')::uuid, updated_at = now(),
+		   business_id = CASE WHEN meta_accounts.fb_user_id <> '' AND $4 <> '' AND meta_accounts.fb_user_id <> $4 THEN '' ELSE meta_accounts.business_id END,
+		   catalog_id  = CASE WHEN meta_accounts.fb_user_id <> '' AND $4 <> '' AND meta_accounts.fb_user_id <> $4 THEN '' ELSE meta_accounts.catalog_id END,
+		   fb_user_id  = CASE WHEN $4 <> '' THEN $4 ELSE meta_accounts.fb_user_id END`,
+		accountID, sealed, connectedBy, fbUserID)
 	return err
 }
 
@@ -67,10 +73,40 @@ func QueueScheduledPost(ctx context.Context, pool *pgxpool.Pool, p ScheduledPost
 // returns them, so two instances never publish the same one.
 func ClaimDueScheduledPosts(ctx context.Context, pool *pgxpool.Pool, now time.Time, limit int) ([]ScheduledPost, error) {
 	rows, err := pool.Query(ctx,
-		`UPDATE meta_scheduled_posts SET status = 'publishing'
+		`UPDATE meta_scheduled_posts SET status = 'publishing', claimed_at = now()
 		 WHERE id IN (SELECT id FROM meta_scheduled_posts WHERE status = 'pending' AND publish_at <= $1
 		              ORDER BY publish_at LIMIT $2 FOR UPDATE SKIP LOCKED)
 		 RETURNING id, account_id, page_id, ig_user_id, caption, product_ids, publish_at, odoo_post_id`, now, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ScheduledPost{}
+	for rows.Next() {
+		var p ScheduledPost
+		if err := rows.Scan(&p.ID, &p.AccountID, &p.PageID, &p.IGID, &p.Caption, &p.ProductIDs, &p.PublishAt, &p.OdooPostID); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ReleaseScheduledPost puts a claimed post that wasn't started back in
+// the queue (the loop is shutting down).
+func ReleaseScheduledPost(ctx context.Context, pool *pgxpool.Pool, id int64) error {
+	_, err := pool.Exec(ctx, `UPDATE meta_scheduled_posts SET status = 'pending', claimed_at = NULL WHERE id = $1 AND status = 'publishing'`, id)
+	return err
+}
+
+// FailStuckScheduledPosts marks failed the posts left 'publishing' for
+// longer than `after` (the instance died mid-publish) and returns them.
+// Not retried: Instagram may already have the post.
+func FailStuckScheduledPosts(ctx context.Context, pool *pgxpool.Pool, after time.Duration) ([]ScheduledPost, error) {
+	rows, err := pool.Query(ctx,
+		`UPDATE meta_scheduled_posts SET status = 'failed', error = 'Se interrumpió al publicar'
+		 WHERE status = 'publishing' AND (claimed_at IS NULL OR claimed_at < now() - make_interval(secs => $1))
+		 RETURNING id, account_id, page_id, ig_user_id, caption, product_ids, publish_at, odoo_post_id`, after.Seconds())
 	if err != nil {
 		return nil, err
 	}
@@ -92,13 +128,15 @@ func FinishScheduledPost(ctx context.Context, pool *pgxpool.Pool, id int64, stat
 }
 
 // CountSocialPostsThisMonth counts the "publícalo" suggestions accepted this
-// month (a failed one goes back to sugerida and doesn't count).
-func CountSocialPostsThisMonth(ctx context.Context, pool *pgxpool.Pool, accountID string) (int, error) {
+// month (a failed one goes back to sugerida and doesn't count). except is
+// the suggestion being accepted right now (already aceptada_en_proceso when
+// the quota is checked), which must not count against itself; "" = none.
+func CountSocialPostsThisMonth(ctx context.Context, pool *pgxpool.Pool, accountID, except string) (int, error) {
 	var n int
 	err := pool.QueryRow(ctx,
 		`SELECT COUNT(*) FROM suggestions
-		 WHERE account_id = $1 AND action->>'type' = 'meta_post'
-		   AND status IN ('aceptada_en_proceso', 'terminada') AND updated_at >= date_trunc('month', now())`, accountID).Scan(&n)
+		 WHERE account_id = $1 AND action->>'type' = 'meta_post' AND id::text <> $2
+		   AND status IN ('aceptada_en_proceso', 'terminada') AND updated_at >= date_trunc('month', now())`, accountID, except).Scan(&n)
 	return n, err
 }
 

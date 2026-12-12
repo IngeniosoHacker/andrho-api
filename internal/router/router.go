@@ -244,6 +244,7 @@ func New(h *handlers.Handler) *gin.Engine {
 		metaGroup.GET("/connection", h.MetaConnection)
 		metaGroup.POST("/links", middleware.RequireRole("admin"), h.CreateMetaLink)
 		metaGroup.DELETE("/links", middleware.RequireRole("admin"), h.RevokeMetaLinks)
+		metaGroup.PUT("/page", middleware.RequireRole("admin"), h.MetaSelectPage)
 	}
 	r.GET("/public/meta/link", h.PublicMetaLink)
 	r.POST("/public/meta/link/start", h.PublicMetaLinkStart)

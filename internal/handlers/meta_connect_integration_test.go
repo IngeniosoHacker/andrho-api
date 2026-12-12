@@ -43,6 +43,9 @@ func TestMetaConnectLink(t *testing.T) {
 	}
 	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/oauth/access_token") && r.URL.Query().Get("code") == "BAD":
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(`{"error":{"message":"temporarily unavailable"}}`))
 		case strings.HasSuffix(r.URL.Path, "/oauth/access_token"):
 			w.Write([]byte(`{"access_token":"USERTOKEN"}`))
 		case strings.HasSuffix(r.URL.Path, "/me"):
@@ -84,8 +87,17 @@ func TestMetaConnectLink(t *testing.T) {
 	if _, err := db.CreateProvisioningJob(ctx, pool, db.ProvisioningJob{ID: metaJob, AccountID: acc, Kind: "meta", Status: provision.StatusWaitingMeta}); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := db.MoveMetaJobsToClient(ctx, pool, provision.StatusWaitingClient, provision.MetaConnectDetail); err != nil || n < 1 {
-		t.Fatalf("move meta jobs: %d %v", n, err)
+	baseJob := uuid.NewString()
+	if _, err := db.CreateProvisioningJob(ctx, pool, db.ProvisioningJob{ID: baseJob, AccountID: baseAcc, Kind: "meta", Status: provision.StatusWaitingMeta}); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.moveMetaJobsToOwner(ctx); n < 1 {
+		t.Fatalf("move meta jobs: %d", n)
+	}
+	var baseStatus string
+	_ = pool.QueryRow(ctx, `SELECT status FROM provisioning_jobs WHERE id = $1`, baseJob).Scan(&baseStatus)
+	if baseStatus != provision.StatusWaitingMeta {
+		t.Fatalf("Base has no Facebook: its job must not wait for the owner, got %s", baseStatus)
 	}
 	jobStatus := func() string {
 		var st string
@@ -158,6 +170,14 @@ func TestMetaConnectLink(t *testing.T) {
 	if loc := w.Header().Get("Location"); !strings.Contains(loc, "r=cancelled") {
 		t.Fatalf("cancel → %s", loc)
 	}
+	// Meta fails the exchange: the link isn't used up, the owner retries.
+	w = do("GET", "/meta/callback?state="+url.QueryEscape(state)+"&code=BAD", nil)
+	if loc := w.Header().Get("Location"); !strings.Contains(loc, "r=error") {
+		t.Fatalf("failed exchange → %s", loc)
+	}
+	if st := jsonOf(do("GET", "/public/meta/link?t="+tok, nil))["status"]; st != "valid" {
+		t.Fatalf("link after a failed login: %v", st)
+	}
 	// Back from Facebook: consumed, tokens stored sealed, back with ?s=.
 	w = do("GET", "/meta/callback?state="+url.QueryEscape(state)+"&code=C", nil)
 	back, _ := url.Parse(w.Header().Get("Location"))
@@ -224,5 +244,22 @@ func TestMetaConnectLink(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("events %s: missing %s", got, want)
 		}
+	}
+	// Reconnecting: the same Facebook user keeps the catalog, another one
+	// starts over (the new token may not manage the old catalog).
+	if err := db.SetMetaCatalog(ctx, pool, acc, "BIZ1", "CAT1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveMetaUserToken(ctx, pool, acc, []byte("sealed"), user, "FBU1"); err != nil {
+		t.Fatal(err)
+	}
+	if ma, _ := db.GetMetaAccount(ctx, pool, acc); ma.CatalogID != "CAT1" {
+		t.Fatalf("same user lost the catalog: %+v", ma)
+	}
+	if err := db.SaveMetaUserToken(ctx, pool, acc, []byte("sealed"), user, "FBU2"); err != nil {
+		t.Fatal(err)
+	}
+	if ma, _ := db.GetMetaAccount(ctx, pool, acc); ma.CatalogID != "" || ma.BusinessID != "" {
+		t.Fatalf("another user kept the old catalog: %+v", ma)
 	}
 }

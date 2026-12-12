@@ -89,6 +89,13 @@ func UseMetaLink(ctx context.Context, pool *pgxpool.Pool, id, accountID string) 
 		 RETURNING `+metaLinkCols, id, accountID))
 }
 
+// ReleaseMetaLink makes a link usable again when the login it started
+// failed (Meta error, no Pages): the owner retries with the same link.
+func ReleaseMetaLink(ctx context.Context, pool *pgxpool.Pool, id string) error {
+	_, err := pool.Exec(ctx, `UPDATE meta_connect_links SET used_at = NULL WHERE id = $1`, id)
+	return err
+}
+
 // LatestMetaLink is the account's newest link (for the panel).
 func LatestMetaLink(ctx context.Context, pool *pgxpool.Pool, accountID string) (MetaLink, error) {
 	return scanMetaLink(pool.QueryRow(ctx, `SELECT `+metaLinkCols+` FROM meta_connect_links WHERE account_id = $1 ORDER BY created_at DESC LIMIT 1`, accountID))

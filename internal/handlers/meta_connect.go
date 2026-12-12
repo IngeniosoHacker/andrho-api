@@ -24,6 +24,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -170,6 +171,33 @@ func (h *Handler) CreateMetaLink(c *gin.Context) {
 		"whatsapp_url": "https://wa.me/?text=" + url.QueryEscape(msg),
 		"mailto":       "mailto:?subject=" + url.PathEscape("Conecta tu Facebook con AndRho") + "&body=" + url.PathEscape(msg),
 	})
+}
+
+// MetaSelectPage handles PUT /meta/page (admin+): {page_id}. The Page
+// AndRho posts on, for any account with Facebook e Instagram (the En vivo
+// chooser, PUT /live/meta/page, needs live sales).
+func (h *Handler) MetaSelectPage(c *gin.Context) {
+	accountID, _, ok := h.socialGate(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		PageID string `json:"page_id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.PageID == "" {
+		respondError(c, http.StatusBadRequest, "elige una página")
+		return
+	}
+	if err := h.selectPage(c.Request.Context(), accountID, req.PageID); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			respondError(c, http.StatusNotFound, "esa página no está conectada")
+			return
+		}
+		log.Printf("meta: select page for %s: %v", accountID, err)
+		respondError(c, http.StatusInternalServerError, "internal error")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"selected": req.PageID})
 }
 
 // RevokeMetaLinks handles DELETE /meta/links (admin+).

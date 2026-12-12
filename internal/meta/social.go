@@ -146,11 +146,21 @@ func (c *Client) IGPublish(ctx context.Context, igUserID, pageToken, caption str
 			}
 			children = append(children, id)
 		}
+		// Meta downloads each image first: the carousel takes only
+		// finished children.
+		for _, id := range children {
+			if err := c.waitIGContainer(ctx, id, pageToken); err != nil {
+				return "", err
+			}
+		}
 		id, err := container(url.Values{"media_type": {"CAROUSEL"}, "children": {strings.Join(children, ",")}, "caption": {caption}})
 		if err != nil {
 			return "", err
 		}
 		creation = id
+	}
+	if err := c.waitIGContainer(ctx, creation, pageToken); err != nil {
+		return "", err
 	}
 	var res struct {
 		ID string `json:"id"`
@@ -305,4 +315,41 @@ func (c *Client) SyncCatalog(ctx context.Context, catalogID, userToken string, i
 		handles = append(handles, res.Handles...)
 	}
 	return handles, nil
+}
+
+// How long IGPublish waits for Meta to process a container, and how often
+// it asks (tests shorten IGPollEvery).
+var (
+	IGPollEvery = 2 * time.Second
+	IGWaitMax   = 90 * time.Second
+)
+
+// waitIGContainer polls a media container until Meta says FINISHED: until
+// then media_publish fails ("Media ID is not available"). ERROR or EXPIRED
+// end it with an error, and so does IGWaitMax.
+func (c *Client) waitIGContainer(ctx context.Context, id, token string) error {
+	deadline := time.Now().Add(IGWaitMax)
+	for {
+		var res struct {
+			StatusCode string `json:"status_code"`
+			Status     string `json:"status"`
+		}
+		if err := c.get(ctx, id, url.Values{"fields": {"status_code,status"}, "access_token": {token}}, &res); err != nil {
+			return err
+		}
+		switch res.StatusCode {
+		case "FINISHED", "PUBLISHED":
+			return nil
+		case "ERROR", "EXPIRED":
+			return fmt.Errorf("meta: instagram no procesó la imagen (%s %s)", res.StatusCode, res.Status)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("meta: instagram sigue procesando la imagen después de %s", IGWaitMax)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(IGPollEvery):
+		}
+	}
 }

@@ -70,10 +70,7 @@ func socialProducts(ctx context.Context, cl *odoo.Client) []socialProduct {
 		fields, "", 2000, &rows); err != nil {
 		return nil
 	}
-	sold := map[string]float64{}
-	for _, l := range orderLines(ctx, cl, time.Now().AddDate(0, 0, -30)) {
-		sold[l.product] += l.qty
-	}
+	sold := soldByProduct(ctx, cl, time.Now().AddDate(0, 0, -30))
 	out := make([]socialProduct, 0, len(rows))
 	for _, r := range rows {
 		p := socialProduct{id: int(odoo.Num(r["id"])), name: odoo.Str(r["name"]), qty: odoo.Num(r["qty_available"]),
@@ -82,8 +79,31 @@ func socialProducts(ctx context.Context, cl *odoo.Client) []socialProduct {
 			p.created = t
 		}
 		p.synced = hasSynced && odoo.Str(r["andrho_catalog_synced_at"]) != ""
-		p.sold30 = sold[p.name]
+		p.sold30 = sold[p.id]
 		out = append(out, p)
+	}
+	return out
+}
+
+// soldByProduct is what each product (by id) sold since `since`, from the
+// stock leaving for customers: POS, sale orders and live sales alike (the
+// names on order lines carry references and variants, and POS lines alone
+// miss sales made any other way). Cancelled and draft moves don't count;
+// a confirmed sale not yet shipped does.
+func soldByProduct(ctx context.Context, cl *odoo.Client, since time.Time) map[int]float64 {
+	out := map[int]float64{}
+	var rows []map[string]any
+	if err := cl.SearchRead(ctx, "stock.move", []any{
+		[]any{"date", ">=", since.UTC().Format("2006-01-02 15:04:05")},
+		[]any{"state", "not in", []string{"draft", "cancel"}},
+		[]any{"location_dest_id.usage", "=", "customer"},
+	}, []string{"product_id", "product_uom_qty"}, "", 20000, &rows); err != nil {
+		return out
+	}
+	for _, r := range rows {
+		if pid, ok := r["product_id"].([]any); ok && len(pid) > 0 {
+			out[int(odoo.Num(pid[0]))] += odoo.Num(r["product_uom_qty"])
+		}
 	}
 	return out
 }

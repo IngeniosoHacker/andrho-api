@@ -49,9 +49,29 @@ func TestPagePostScheduledGallery(t *testing.T) {
 }
 
 func TestIGPublishCarousel(t *testing.T) {
+	IGPollEvery = time.Millisecond
 	var calls []string
+	polls := map[string]int{}
 	c := fake(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		if r.Method == http.MethodGet {
+			// Each container is IN_PROGRESS once, then FINISHED.
+			id := strings.TrimPrefix(r.URL.Path, "/v27.0/")
+			polls[id]++
+			if polls[id] == 1 {
+				w.Write([]byte(`{"status_code":"IN_PROGRESS"}`))
+			} else {
+				w.Write([]byte(`{"status_code":"FINISHED"}`))
+			}
+			return
+		}
+		if r.URL.Path == "/v27.0/IG/media_publish" {
+			for _, id := range []string{"C1", "C2", "CAR"} {
+				if polls[id] < 2 {
+					t.Errorf("published before %s was FINISHED", id)
+				}
+			}
+		}
 		calls = append(calls, r.URL.Path+"?"+q.Get("media_type")+q.Get("is_carousel_item")+q.Get("children")+q.Get("creation_id"))
 		switch r.URL.Path {
 		case "/v27.0/IG/media":
@@ -74,6 +94,24 @@ func TestIGPublishCarousel(t *testing.T) {
 	want := []string{"/v27.0/IG/media?true", "/v27.0/IG/media?true", "/v27.0/IG/media?CAROUSELC1,C2", "/v27.0/IG/media_publish?CAR"}
 	if strings.Join(calls, "|") != strings.Join(want, "|") {
 		t.Fatalf("calls %v", calls)
+	}
+}
+
+// Meta couldn't process the image: no media_publish, a clear error.
+func TestIGPublishContainerError(t *testing.T) {
+	IGPollEvery = time.Millisecond
+	c := fake(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet:
+			w.Write([]byte(`{"status_code":"ERROR","status":"image download failed"}`))
+		case r.URL.Path == "/v27.0/IG/media":
+			w.Write([]byte(`{"id":"C1"}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	if _, err := c.IGPublish(context.Background(), "IG", "tok", "Hola", []string{"https://x/1.png"}); err == nil || !strings.Contains(err.Error(), "ERROR") {
+		t.Fatalf("want a container error, got %v", err)
 	}
 }
 

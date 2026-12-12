@@ -70,7 +70,8 @@ func New(accounts, tracker *pgxpool.Pool, rdb *redis.Client, cfg *config.Config)
 	h.Stats = &rstats.Client{VPS: runner} // R for the Web insights, on the VPS
 	h.Notify = notify.FromEnv(accounts, cfg.DashboardURL)
 	h.Provision = &provision.Provisioner{DB: accounts, VPS: runner, Secrets: box, DBMode: cfg.OdooDBMode, DashboardURL: cfg.DashboardURL,
-		Sites: sites.FromEnv(), Notify: h.Notify, WhatsAppSignup: cfg.WhatsAppEmbeddedSignup}
+		Sites: sites.FromEnv(), Notify: h.Notify, WhatsAppSignup: cfg.WhatsAppEmbeddedSignup,
+		MetaReady: h.Meta.Enabled()}
 	if cfg.WhatsAppEmbeddedSignup && accounts != nil {
 		// whatsapp jobs that waited for Meta now wait for the store.
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -81,13 +82,9 @@ func New(accounts, tracker *pgxpool.Pool, rdb *redis.Client, cfg *config.Config)
 		}
 		cancel()
 	}
-	if accounts != nil {
-		// meta jobs that waited for Meta's approval now wait for the owner
-		// (Conectar Meta: the panel or a single-use link).
+	if accounts != nil && h.Meta.Enabled() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		if n, err := db.MoveMetaJobsToClient(ctx, accounts, provision.StatusWaitingClient, provision.MetaConnectDetail); err != nil {
-			log.Printf("meta: move jobs: %v", err)
-		} else if n > 0 {
+		if n := h.moveMetaJobsToOwner(ctx); n > 0 {
 			log.Printf("meta: %d jobs now wait for the owner to connect", n)
 		}
 		cancel()
