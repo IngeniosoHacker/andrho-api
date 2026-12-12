@@ -570,6 +570,19 @@ minimal.
 `catalog_management`. To check before submitting: whether
 `pages_manage_engagement` is needed besides `pages_messaging` for the
 private replies (one screencast less).
+### Meta's privacy callbacks: `POST /meta/data-deletion`, `POST /meta/deauthorize`
+
+Required to take the Meta app Live (App settings → Basic): **Data deletion
+request URL** `<API_PUBLIC_URL>/meta/data-deletion` and **Deauthorize
+callback URL** `<API_PUBLIC_URL>/meta/deauthorize`. Both receive a
+`signed_request` (checked with `META_APP_SECRET`) naming the person's
+app-scoped id, stored in `meta_pages.fb_user_id` when they connect. AndRho
+deletes the Pages they connected and their sealed tokens, unsubscribes them,
+tells each account (event), and for data deletion answers `{url,
+confirmation_code}`: `https://andrho.com/eliminar-datos/?codigo=<code>`, which
+reads `GET /public/meta/data-deletion/:code`. Pages connected before
+`fb_user_id` existed can only be removed by request (the page explains how).
+Migration: `meta_pages.fb_user_id`, `meta_data_deletions`.
 
 ### The store's own WhatsApp: `/whatsapp/business` (Embedded Signup)
 
