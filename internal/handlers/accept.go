@@ -53,6 +53,8 @@ func sectionSkillOf(section string) string {
 		return "social"
 	case "inventario", "clientes", "prospectos", "sucursales":
 		return "erp"
+	case "facebook":
+		return "social"
 	}
 	return "general"
 }
@@ -60,6 +62,22 @@ func sectionSkillOf(section string) string {
 // acceptSuggestion starts the work for s and returns what the panel shows.
 func (h *Handler) acceptSuggestion(ctx context.Context, accountID string, s db.Suggestion) (*db.SuggestionAssignment, error) {
 	act := suggestionAction(s)
+	if socialActions[act.Type] {
+		// Facebook e Instagram: AndRho does it itself (social.go), if the
+		// plan still includes it.
+		if st, err := h.facebookFeature(ctx, accountID); err != nil || !st.Available {
+			return nil, fmt.Errorf("%w: Facebook e Instagram vienen desde el plan Plataforma.", errPlanFeature)
+		}
+		if act.Type == "meta_post" {
+			if left, limit, err := h.socialPostsLeft(ctx, accountID, s.ID); err != nil {
+				return nil, err
+			} else if left <= 0 {
+				return nil, fmt.Errorf("%w: Ya usaste las %d publicaciones de este mes. Desde el plan Despegue no tienen límite.", errPlanFeature, limit)
+			}
+		}
+		go h.runSocialAction(accountID, s, act)
+		return &db.SuggestionAssignment{Kind: "andrho", Status: "en_proceso"}, nil
+	}
 	if act.Type == "erp_install" {
 		mods := []string{}
 		for _, m := range act.Modules {

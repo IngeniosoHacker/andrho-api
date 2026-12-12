@@ -728,6 +728,65 @@ END $$;
 -- The store number an order code belongs to: the code only works there.
 ALTER TABLE live_link_codes ADD COLUMN IF NOT EXISTS business_phone_id TEXT NOT NULL DEFAULT '';
 
+-- Facebook e Instagram (beyond the live sales). The ERP keeps what was
+-- published, where and when (andrho_social); here only what andrho-api
+-- needs to talk to Meta.
+-- meta_accounts: the business's Meta login (the long-lived user token,
+-- sealed, for the catalog, which a Page token can't manage) and its
+-- catalog. One per account.
+CREATE TABLE IF NOT EXISTS meta_accounts (
+  account_id   UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  user_token   BYTEA NOT NULL,
+  business_id  TEXT NOT NULL DEFAULT '',
+  catalog_id   TEXT NOT NULL DEFAULT '',
+  connected_by UUID,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- fb_user_id: who logged in. A different person reconnecting may not
+-- manage the business and catalog of the previous one, so those are
+-- cleared and found (or created) again for the new login.
+ALTER TABLE meta_accounts ADD COLUMN IF NOT EXISTS fb_user_id TEXT NOT NULL DEFAULT '';
+-- Instagram can't schedule through the API: approved posts for later wait
+-- here and AndRho publishes them when due (SocialLoop). odoo_post_id is
+-- the andrho.social.post that records it in the ERP.
+CREATE TABLE IF NOT EXISTS meta_scheduled_posts (
+  id            BIGSERIAL PRIMARY KEY,
+  account_id    UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  page_id       TEXT NOT NULL,
+  ig_user_id    TEXT NOT NULL,
+  caption       TEXT NOT NULL,
+  product_ids   INTEGER[] NOT NULL,
+  publish_at    TIMESTAMPTZ NOT NULL,
+  odoo_post_id  INTEGER NOT NULL DEFAULT 0,
+  status        TEXT NOT NULL DEFAULT 'pending', -- pending | publishing | published | failed
+  error         TEXT NOT NULL DEFAULT '',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_meta_scheduled_due ON meta_scheduled_posts (publish_at) WHERE status = 'pending';
+-- When a post was taken for publishing: one left 'publishing' longer than
+-- that was interrupted (a redeploy) and is marked failed, never retried
+-- (it may have gone out).
+ALTER TABLE meta_scheduled_posts ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
+
+-- "Conectar Meta" by link (Phase 3): the panel makes a signed, single-use
+-- link tied to the account, valid 72 h, that the owner opens on their
+-- phone or AndRho's staff sends by WhatsApp or email during onboarding.
+-- Only a hash of the token is stored. products: what the link connects
+-- (facebook, instagram, catalog; whatsapp next, with Embedded Signup).
+CREATE TABLE IF NOT EXISTS meta_connect_links (
+  id          UUID PRIMARY KEY,
+  account_id  UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  token_hash  BYTEA NOT NULL UNIQUE,
+  products    TEXT[] NOT NULL DEFAULT ARRAY['facebook', 'instagram', 'catalog'],
+  via         TEXT NOT NULL DEFAULT 'copy', -- copy | whatsapp | email | signup
+  created_by  UUID,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  opened_at   TIMESTAMPTZ,
+  used_at     TIMESTAMPTZ,
+  revoked_at  TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_meta_connect_links_account ON meta_connect_links (account_id);
 -- Meta's data deletion and deauthorize callbacks (meta_privacy.go) name the
 -- person by their app-scoped id: which Pages they connected.
 ALTER TABLE meta_pages ADD COLUMN IF NOT EXISTS fb_user_id TEXT NOT NULL DEFAULT '';

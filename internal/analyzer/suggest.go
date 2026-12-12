@@ -61,7 +61,7 @@ func Suggest(ctx context.Context, client *ai.Client, in SuggestInput) Result {
 	rec := recommend.Recommend(a)
 	rules := ruleNeeds(a)
 	bestFit := planByRecommendation[rec.Plan]
-	typ := business.Classify(a.Sectors, in.Description)
+	typ := business.ClassifyAnswers(a.Sectors, a.SalesMethods, a.SocialNetworks, in.Description)
 	baseNeeds, baseAdded := withType(rules, typ)
 	base := build(baseNeeds, bestFit, rec.Reasons)
 	base.Source = "reglas"

@@ -161,36 +161,54 @@ func (h *Handler) metaRedirectURI() string { return h.Cfg.PublicURL + "/meta/cal
 
 // signState makes Facebook Login's state: account, user and expiry, signed.
 func (h *Handler) signState(accountID, userID string) string {
-	body := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf("%s|%s|%d", accountID, userID, time.Now().Add(15*time.Minute).Unix())))
+	return h.signStateLink(accountID, userID, "")
+}
+
+// signStateLink also names the "Conectar Meta" link the login comes from
+// (meta_connect.go): the callback consumes it.
+func (h *Handler) signStateLink(accountID, userID, linkID string) string {
+	raw := fmt.Sprintf("%s|%s|%d", accountID, userID, time.Now().Add(15*time.Minute).Unix())
+	if linkID != "" {
+		raw += "|" + linkID
+	}
+	body := base64.RawURLEncoding.EncodeToString([]byte(raw))
 	mac := hmac.New(sha256.New, []byte(h.Cfg.JWTSecret))
 	mac.Write([]byte("meta-state:" + body))
 	return body + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 func (h *Handler) readState(state string) (accountID, userID string, ok bool) {
+	accountID, userID, _, ok = h.readStateLink(state)
+	return
+}
+
+func (h *Handler) readStateLink(state string) (accountID, userID, linkID string, ok bool) {
 	body, sig, found := strings.Cut(state, ".")
 	if !found {
-		return "", "", false
+		return "", "", "", false
 	}
 	mac := hmac.New(sha256.New, []byte(h.Cfg.JWTSecret))
 	mac.Write([]byte("meta-state:" + body))
 	want := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	if !hmac.Equal([]byte(want), []byte(sig)) {
-		return "", "", false
+		return "", "", "", false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(body)
 	if err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
 	parts := strings.Split(string(raw), "|")
-	if len(parts) != 3 {
-		return "", "", false
+	if len(parts) != 3 && len(parts) != 4 {
+		return "", "", "", false
 	}
 	exp, err := strconv.ParseInt(parts[2], 10, 64)
 	if err != nil || time.Now().Unix() > exp {
-		return "", "", false
+		return "", "", "", false
 	}
-	return parts[0], parts[1], true
+	if len(parts) == 4 {
+		linkID = parts[3]
+	}
+	return parts[0], parts[1], linkID, true
 }
 
 // LiveMetaConnect handles GET /live/meta/connect (admin+): the Facebook
@@ -209,41 +227,104 @@ func (h *Handler) LiveMetaConnect(c *gin.Context) {
 
 // back is where the callback sends the seller: the dashboard's En vivo.
 func (h *Handler) liveBack(result string) string {
+	return h.dashboardBack("envivo", result)
+}
+
+func (h *Handler) dashboardBack(section, result string) string {
 	base := h.Cfg.DashboardURL
 	if base == "" {
 		base = "/dashboard/"
 	}
-	return strings.TrimRight(base, "/") + "/#/envivo?meta=" + url.QueryEscape(result)
+	return strings.TrimRight(base, "/") + "/#/" + section + "?meta=" + url.QueryEscape(result)
+}
+
+// metaBack: En vivo for accounts selling live, else Facebook e Instagram.
+func (h *Handler) metaBack(ctx context.Context, accountID, result string) string {
+	if st, err := h.liveFeature(ctx, accountID); err == nil && st.Enabled {
+		return h.liveBack(result)
+	}
+	return h.dashboardBack("facebook", result)
 }
 
 // MetaCallback handles GET /meta/callback (public): Facebook Login comes
 // back here. The seller's Pages are stored; with a single Page it's
 // selected and subscribed right away.
 func (h *Handler) MetaCallback(c *gin.Context) {
-	accountID, userID, ok := h.readState(c.Query("state"))
+	accountID, userID, linkID, ok := h.readStateLink(c.Query("state"))
 	if !ok || c.Query("code") == "" || !h.Meta.Enabled() {
+		if ok && linkID != "" {
+			c.Redirect(http.StatusFound, h.linkBack("cancelled", ""))
+			return
+		}
 		c.Redirect(http.StatusFound, h.liveBack("error"))
 		return
 	}
 	ctx := c.Request.Context()
-	userToken, err := h.Meta.ExchangeCode(ctx, c.Query("code"), h.metaRedirectURI())
-	if err != nil {
-		log.Printf("meta: exchange code for %s: %v", accountID, err)
-		c.Redirect(http.StatusFound, h.liveBack("error"))
+	if linkID != "" {
+		// From a "Conectar Meta" link: used once, only for its account.
+		link, err := db.UseMetaLink(ctx, h.Accounts, linkID, accountID)
+		if err != nil {
+			c.Redirect(http.StatusFound, h.linkBack("used", ""))
+			return
+		}
+		userID = link.CreatedBy
+		_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, nil, "meta_link_used", "Se usó el enlace para conectar Facebook ("+link.Via+")")
+		if err := h.saveMetaLogin(ctx, accountID, userID, c.Query("code")); err != nil {
+			log.Printf("meta: link login for %s: %v", accountID, err)
+			// Claimed first so two logins can't race on it; released so a
+			// failed login doesn't use the owner's link up.
+			if rerr := db.ReleaseMetaLink(ctx, h.Accounts, linkID); rerr != nil {
+				log.Printf("meta: release link %s: %v", linkID, rerr)
+			}
+			c.Redirect(http.StatusFound, h.linkBack(metaLoginResult(err), ""))
+			return
+		}
+		c.Redirect(http.StatusFound, h.linkBack("ok", h.signSelect(accountID, linkID)))
 		return
 	}
-	fbUserID, _ := h.Meta.MeID(ctx, userToken) // for Meta's data deletion callback
-	pages, err := h.Meta.Pages(ctx, userToken)
-	if err != nil || len(pages) == 0 {
-		log.Printf("meta: pages for %s: %v (%d)", accountID, err, len(pages))
-		c.Redirect(http.StatusFound, h.liveBack("no_pages"))
+	if err := h.saveMetaLogin(ctx, accountID, userID, c.Query("code")); err != nil {
+		log.Printf("meta: login for %s: %v", accountID, err)
+		c.Redirect(http.StatusFound, h.metaBack(ctx, accountID, metaLoginResult(err)))
 		return
+	}
+	c.Redirect(http.StatusFound, h.metaBack(ctx, accountID, "ok"))
+}
+
+var errNoPages = errors.New("meta: the person manages no Pages")
+
+func metaLoginResult(err error) string {
+	if errors.Is(err, errNoPages) {
+		return "no_pages"
+	}
+	return "error"
+}
+
+// saveMetaLogin exchanges the login's code and stores the user token and
+// the Pages (sealed); a single Page is selected right away.
+func (h *Handler) saveMetaLogin(ctx context.Context, accountID, userID, code string) error {
+	userToken, err := h.Meta.ExchangeCode(ctx, code, h.metaRedirectURI())
+	if err != nil {
+		return fmt.Errorf("exchange code: %w", err)
+	}
+	fbUserID, _ := h.Meta.MeID(ctx, userToken) // for Meta's data deletion callback
+	// The user token is what manages the catalog (social.go); sealed, like
+	// the Page tokens.
+	if sealedUser, err := h.Secrets.Seal(userToken); err == nil {
+		if err := db.SaveMetaUserToken(ctx, h.Accounts, accountID, sealedUser, userID, fbUserID); err != nil {
+			log.Printf("meta: save user token for %s: %v", accountID, err)
+		}
+	}
+	pages, err := h.Meta.Pages(ctx, userToken)
+	if err != nil {
+		return fmt.Errorf("pages: %w", err)
+	}
+	if len(pages) == 0 {
+		return errNoPages
 	}
 	for _, p := range pages {
 		sealed, err := h.Secrets.Seal(p.AccessToken)
 		if err != nil {
-			c.Redirect(http.StatusFound, h.liveBack("error"))
-			return
+			return err
 		}
 		if err := db.SaveMetaPage(ctx, h.Accounts, db.MetaPage{PageID: p.ID, AccountID: accountID, Name: p.Name, Picture: p.Picture,
 			IGUserID: p.IGUserID, Token: sealed, FBUserID: fbUserID}, userID); err != nil {
@@ -255,8 +336,12 @@ func (h *Handler) MetaCallback(c *gin.Context) {
 			log.Printf("meta: select page %s: %v", pages[0].ID, err)
 		}
 	}
-	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, &userID, "meta_connected", fmt.Sprintf("Facebook conectado: %d página(s)", len(pages)))
-	c.Redirect(http.StatusFound, h.liveBack("ok"))
+	var actor *string
+	if userID != "" {
+		actor = &userID
+	}
+	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, actor, "meta_connected", fmt.Sprintf("Facebook conectado: %d página(s)", len(pages)))
+	return nil
 }
 
 func (h *Handler) selectPage(ctx context.Context, accountID, pageID string) error {
@@ -271,7 +356,14 @@ func (h *Handler) selectPage(ctx context.Context, accountID, pageID string) erro
 	if subErr != nil {
 		log.Printf("meta: subscribe %s: %v", pageID, subErr)
 	}
-	return db.SelectMetaPage(ctx, h.Accounts, accountID, pageID, subErr == nil)
+	if err := db.SelectMetaPage(ctx, h.Accounts, accountID, pageID, subErr == nil); err != nil {
+		return err
+	}
+	// The signup's "Facebook e Instagram" job is done once a Page is chosen.
+	if err := db.FinishMetaJob(ctx, h.Accounts, accountID, "Conectada: "+page.Name); err != nil {
+		log.Printf("meta: finish job for %s: %v", accountID, err)
+	}
+	return nil
 }
 
 // LiveSelectPage handles PUT /live/meta/page (admin+): {page_id}.

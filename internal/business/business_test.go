@@ -49,3 +49,26 @@ func TestProfilesAreComplete(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyAnswers(t *testing.T) {
+	cases := []struct {
+		sectors, sales, social []string
+		desc                   string
+		want                   string
+	}{
+		{[]string{"comercio"}, []string{"tienda", "redes"}, []string{"facebook"}, "", "en_vivo"},
+		{[]string{"comercio"}, []string{"redes"}, []string{"instagram", "tiktok"}, "", "en_vivo"},
+		{[]string{"comercio"}, []string{"redes"}, []string{"tiktok"}, "", "ventas"},       // no Facebook or Instagram page
+		{[]string{"comercio"}, []string{"tienda"}, []string{"facebook"}, "", "ventas"},    // has a page but doesn't sell there
+		{[]string{"manufactura"}, []string{"redes"}, []string{"facebook"}, "", "en_vivo"}, // no type of its own
+		{[]string{"restaurantes"}, []string{"redes"}, []string{"facebook"}, "", "restaurantes"},
+		{[]string{"servicios"}, []string{"redes"}, []string{"instagram"}, "", "servicios"},
+		{[]string{"comercio"}, nil, nil, "Vendo pacas en lives de Facebook", "en_vivo"}, // description read with sectors
+		{nil, nil, nil, "Una ferretería en Mixco", "ventas"},
+	}
+	for _, c := range cases {
+		if got := ClassifyAnswers(c.sectors, c.sales, c.social, c.desc); got != c.want {
+			t.Errorf("ClassifyAnswers(%v, %v, %v, %q) = %q, want %q", c.sectors, c.sales, c.social, c.desc, got, c.want)
+		}
+	}
+}

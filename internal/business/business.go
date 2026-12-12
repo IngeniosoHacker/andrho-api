@@ -22,7 +22,10 @@
 // description) and the owner can change it in Configuración.
 package business
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Profile is one type of business.
 type Profile struct {
@@ -68,7 +71,7 @@ var Profiles = map[string]Profile{
 		Examples:    []string{"plomería", "electricidad", "talleres", "limpieza", "consultoría", "clínicas"},
 		Modules:     []string{"clientes", "agenda", "finanzas", "whatsapp", "sitio_web", "tracking"},
 		OdooApps:    []string{"crm", "sale_management", "calendar", "project"},
-		Sections:    []string{"inicio", "prospectos", "clientes", "web", "social", "resumen", "inventario", "sucursales", "usuarios"},
+		Sections:    []string{"inicio", "prospectos", "clientes", "web", "facebook", "resumen", "inventario", "sucursales", "usuarios"},
 		Focus: []string{
 			"Qué tan rápido respondes a quien te pide una cotización",
 			"Cuántas cotizaciones se convierten en trabajos",
@@ -92,7 +95,7 @@ var Profiles = map[string]Profile{
 		Examples:    []string{"restaurantes", "cafeterías", "comedores", "panaderías", "pizzerías", "food trucks"},
 		Modules:     []string{"ventas", "inventario", "vencimientos", "mermas", "compras", "clientes", "sitio_web"},
 		OdooApps:    []string{"point_of_sale", "pos_restaurant", "product_expiry", "purchase"},
-		Sections:    []string{"inicio", "inventario", "clientes", "sucursales", "web", "social", "resumen", "prospectos", "usuarios"},
+		Sections:    []string{"inicio", "inventario", "clientes", "sucursales", "web", "facebook", "resumen", "prospectos", "usuarios"},
 		Focus: []string{
 			"Qué platillos se venden y cuáles no",
 			"Ingredientes por vencer y lo que se tira",
@@ -116,7 +119,7 @@ var Profiles = map[string]Profile{
 		Examples:    []string{"tiendas", "ferreterías", "boutiques", "distribuidoras", "ventas en línea"},
 		Modules:     []string{"ventas", "inventario", "compras", "clientes", "logistica", "sitio_web"},
 		OdooApps:    []string{"point_of_sale", "purchase", "sale_management"},
-		Sections:    []string{"inicio", "inventario", "clientes", "web", "social", "sucursales", "prospectos", "resumen", "usuarios"},
+		Sections:    []string{"inicio", "inventario", "clientes", "web", "facebook", "sucursales", "prospectos", "resumen", "usuarios"},
 		Focus: []string{
 			"Productos que se agotan y los que no se mueven",
 			"Cuándo y cuánto pedirle a cada proveedor",
@@ -138,15 +141,17 @@ var Profiles = map[string]Profile{
 
 func init() {
 	Profiles["en_vivo"] = Profile{
-		Key: "en_vivo", Name: "Vende en vivo",
-		Description: "Negocios que venden por lives de Facebook e Instagram: muestran, la gente comenta y se aparta.",
+		// "Vende en redes" (2026-12-12): lives, posts, Marketplace and the
+		// catalog. The key stays en_vivo so no account has to migrate.
+		Key: "en_vivo", Name: "Vende en redes",
+		Description: "Negocios que venden por Facebook e Instagram: lives, publicaciones, Marketplace y catálogo.",
 		Examples:    []string{"ropa", "pacas", "cosméticos", "accesorios", "artículos para el hogar"},
 		Modules:     []string{"inventario", "redes", "clientes"},
 		// andrho_live_sale isn't listed: it's installed the first time the
 		// seller opens "En vivo" (POST /live/setup), so a signup never
 		// depends on the ERP image having it yet.
 		OdooApps: []string{},
-		Sections: []string{"inicio", "envivo", "inventario", "clientes", "social", "resumen", "usuarios", "web", "sucursales", "prospectos"},
+		Sections: []string{"inicio", "envivo", "inventario", "clientes", "facebook", "resumen", "usuarios", "web", "sucursales", "prospectos"},
 		Focus: []string{
 			"Cuántos apartados se confirman en cada live",
 			"Qué artículos se venden primero y a qué hora vendes más",
@@ -174,7 +179,7 @@ func init() {
 		// hr for the staff (andrho_workforce is installed when Personal is
 		// turned on), project for the works themselves.
 		OdooApps: []string{"hr", "project"},
-		Sections: []string{"inicio", "personal", "usuarios", "inventario", "resumen", "sucursales", "web", "social", "clientes", "prospectos"},
+		Sections: []string{"inicio", "personal", "usuarios", "inventario", "resumen", "sucursales", "web", "facebook", "clientes", "prospectos"},
 		Focus: []string{
 			"Cuánto personal tienes en cada obra",
 			"Qué cuadrillas no reportaron hoy",
@@ -220,12 +225,43 @@ var keywords = map[string][]string{
 	"restaurantes": {"restaurante", "comedor", "cafeter", "cocina", "comida", "pizzer", "panader", "food truck", "platillo", "almuerzo", "menú"},
 	"servicios":    {"plomer", "electric", "taller", "limpieza", "consultor", "instalac", "reparac", "mantenimiento", "servicio", "clínica", "clinica", "salón", "barber", "fumiga", "jardiner", "carpinter"},
 	"ventas":       {"tienda", "vendo", "venta de", "vendemos", "abarrot", "ferreter", "boutique", "distribui", "importa", "revend", "catálogo", "catalogo"},
-	"en_vivo":      {"en vivo", "lives", "transmisi", "pacas", "paca"},
+	"en_vivo":      {"en vivo", "lives", "transmisi", "pacas", "paca", "marketplace", "por facebook", "por instagram", "por redes"},
 }
 
 // constructionWords mark a construction business even when the signup's
 // sectors say "servicios" (a contractor sells its work).
 var constructionWords = []string{"constructora", "construcción", "construccion", "obra gris", "albañil", "contratista de obra", "obras civiles", "remodelaci"}
+
+// SellsOnSocial: the signup says it sells through social networks and has
+// a Facebook or Instagram page, the business "Vende en redes" is for
+// (the Page's posts, catalog and lives are what AndRho runs for it).
+func SellsOnSocial(salesMethods, socialNetworks []string) bool {
+	return slices.Contains(salesMethods, "redes") &&
+		(slices.Contains(socialNetworks, "facebook") || slices.Contains(socialNetworks, "instagram"))
+}
+
+// ClassifyAnswers is Classify plus what the survey says about selling on
+// social networks: a business that would otherwise be "ventas" (or have
+// no type) is "Vende en redes" when it sells through its Facebook or
+// Instagram page, or when its description talks about lives, Marketplace
+// or selling "por redes" (read even when sectors were given: those words
+// only fit that type). Restaurants, services and construction keep theirs.
+func ClassifyAnswers(sectors, salesMethods, socialNetworks []string, description string) string {
+	t := Classify(sectors, description)
+	if t != "" && t != "ventas" {
+		return t
+	}
+	if SellsOnSocial(salesMethods, socialNetworks) {
+		return "en_vivo"
+	}
+	d := strings.ToLower(description)
+	for _, w := range keywords["en_vivo"] {
+		if strings.Contains(d, w) {
+			return "en_vivo"
+		}
+	}
+	return t
+}
 
 // Classify infers the type from the signup's sectors, or from the
 // description when there are none. "" = no type (the analysis decides).

@@ -222,10 +222,42 @@ func New(h *handlers.Handler) *gin.Engine {
 		liveGroup.GET("/contacts", h.LiveContacts)
 	}
 
+	// Facebook e Instagram: the dashboard's section (social_api.go); the
+	// suggestions come from POST /insights/facebook. Plan-gated inside
+	// (Social, Plataforma and up).
+	socialGroup := r.Group("/social")
+	socialGroup.Use(requireAuth)
+	{
+		socialGroup.GET("/status", h.SocialStatus)
+		socialGroup.GET("/meta/connect", middleware.RequireRole("admin"), h.SocialMetaConnect)
+		socialGroup.GET("/posts", h.SocialPosts)
+		socialGroup.GET("/catalog", h.SocialCatalog)
+		socialGroup.GET("/metrics", h.SocialMetrics)
+		socialGroup.POST("/marketplace/:id/published", middleware.RequireRole("editor"), h.SocialMarketplacePublished)
+	}
+
+	// "Conectar Meta" (meta_connect.go): the connection's state, and the
+	// single-use link the owner opens on the phone.
+	metaGroup := r.Group("/meta")
+	metaGroup.Use(requireAuth)
+	{
+		metaGroup.GET("/connection", h.MetaConnection)
+		metaGroup.POST("/links", middleware.RequireRole("admin"), h.CreateMetaLink)
+		metaGroup.DELETE("/links", middleware.RequireRole("admin"), h.RevokeMetaLinks)
+		metaGroup.PUT("/page", middleware.RequireRole("admin"), h.MetaSelectPage)
+	}
+	r.GET("/public/meta/link", h.PublicMetaLink)
+	r.POST("/public/meta/link/start", h.PublicMetaLinkStart)
+	r.GET("/public/meta/link/pages", h.PublicMetaLinkPages)
+	r.POST("/public/meta/link/pages", h.PublicMetaLinkSelect)
+
 	// Meta (public): Facebook Login's return and the Page webhook (signed
 	// with the app secret).
 	r.GET("/meta/callback", h.MetaCallback)
 	r.GET("/meta/webhook", h.MetaWebhookVerify)
+	// Product images for Instagram and the Meta catalog, by signed link
+	// (handlers/social.go): Meta downloads them; the ERP isn't public.
+	r.GET("/public/media/:token", h.PublicMedia)
 	// Meta's privacy callbacks (signed_request) and the deletion status
 	// page's lookup (meta_privacy.go).
 	r.POST("/meta/data-deletion", h.MetaDataDeletion)

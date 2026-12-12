@@ -80,6 +80,7 @@ func main() {
 	// Venta en vivo: lives on air are read again after a restart, and
 	// unanswered confirmations pass to the next commenter.
 	go h.LiveLoop(ctx)
+	go h.SocialLoop(ctx)
 	// Each store's own WhatsApp: name, quality, payment and templates
 	// (only with WHATSAPP_EMBEDDED_SIGNUP_ENABLED).
 	go h.WhatsAppCheckLoop(ctx)

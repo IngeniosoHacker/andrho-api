@@ -24,6 +24,11 @@ type Capabilities struct {
 	Branches int  `json:"branches"` // sucursales (-1 = ilimitadas)
 	Users    int  `json:"users"`    // usuarios (-1 = ilimitados)
 	Social   bool `json:"social"`   // Facebook e Instagram
+	// SocialPosts: publications AndRho makes per month on the Page and
+	// Instagram (one accepted "publícalo" suggestion = one, whatever the
+	// channels). -1 = unlimited. Approved 2026-12-12: Plataforma 20,
+	// Despegue and up unlimited.
+	SocialPosts int `json:"social_posts"`
 	// FEL: factura electrónica de la SAT. Not in Base on purpose: many of
 	// AndRho's businesses aren't formal yet and shouldn't pay for invoicing
 	// they can't use; it comes from Plataforma, the step up when they formalize.
@@ -96,15 +101,15 @@ var catalog = []Plan{
 	{ID: "base", Name: "Base", Label: "Simple", Price: 120, Tagline: "Tu negocio en un panel, sin complicarte.",
 		Caps: Capabilities{Branches: 1, Users: 1, Support: "autoservicio", Suggestions: 3, ModuleLimit: 1}},
 	{ID: "plataforma", Name: "Plataforma", Label: "Básico", Price: 349, Tagline: "Tus ventas y tus redes, en el mismo lugar.",
-		Caps: Capabilities{FEL: true, LiveSale: true, OwnNumber: true, Branches: 1, Users: 2, Social: true, Support: "chat", Suggestions: 5, ModuleLimit: 2}},
+		Caps: Capabilities{FEL: true, LiveSale: true, OwnNumber: true, Branches: 1, Users: 2, Social: true, SocialPosts: 20, Support: "chat", Suggestions: 5, ModuleLimit: 2}},
 	{ID: "despegue", Name: "Despegue", Label: "En crecimiento", Price: 750, Tagline: "Lo esencial para dejar de decidir a ciegas.",
-		Caps: Capabilities{FEL: true, LiveSale: true, OwnNumber: true, Branches: 3, Users: 6, Social: true, WhatsApp: "avisos", CreatorTasks: 1, Support: "chat",
+		Caps: Capabilities{FEL: true, LiveSale: true, OwnNumber: true, Branches: 3, Users: 6, Social: true, SocialPosts: Unlimited, WhatsApp: "avisos", CreatorTasks: 1, Support: "chat",
 			Suggestions: 10, ModuleLimit: 3}},
 	{ID: "en_orbita", Name: "En órbita", Label: "Pro", Price: 1200, Tagline: "Para crecer con cada área conectada.",
-		Caps: Capabilities{FEL: true, LiveSale: true, Branches: 6, Users: 15, Social: true, WhatsApp: "control", WhatsAppCommands: 400, OwnNumber: true, Workforce: true, Website: true, Store: true,
+		Caps: Capabilities{FEL: true, LiveSale: true, Branches: 6, Users: 15, Social: true, SocialPosts: Unlimited, WhatsApp: "control", WhatsAppCommands: 400, OwnNumber: true, Workforce: true, Website: true, Store: true,
 			CreatorTasks: 2, Support: "chat", LiveSupportHours: 1, Suggestions: 30, ModuleLimit: 6}},
 	{ID: "galaxy", Name: "Galaxy", Label: "Ilimitado", Price: 2990, Tagline: "Tu negocio completo. Nada se queda en tierra.",
-		Caps: Capabilities{FEL: true, LiveSale: true, Branches: Unlimited, Users: Unlimited, Social: true, WhatsApp: "control", WhatsAppCommands: 1500, OwnNumber: true, ControlOwnNumber: true, Workforce: true,
+		Caps: Capabilities{FEL: true, LiveSale: true, Branches: Unlimited, Users: Unlimited, Social: true, SocialPosts: Unlimited, WhatsApp: "control", WhatsAppCommands: 1500, OwnNumber: true, ControlOwnNumber: true, Workforce: true,
 			Website: true, Store: true, FullSite: true, CreatorTasks: 4, Support: "chat", LiveSupportHours: 2,
 			Suggestions: Unlimited, ModuleLimit: Unlimited}},
 }

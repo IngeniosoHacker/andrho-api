@@ -150,6 +150,10 @@ type Provisioner struct {
 	// Signup from the dashboard (WHATSAPP_EMBEDDED_SIGNUP_ENABLED); the
 	// whatsapp job waits for it instead of registering on the VPS.
 	WhatsAppSignup bool
+	// MetaReady: AndRho's Meta app is configured (META_APP_ID/SECRET), so
+	// the owner can connect the Page now; until then the meta job waits
+	// for Meta.
+	MetaReady bool
 }
 
 // Statuses.
@@ -191,8 +195,11 @@ func (p *Provisioner) Plan(ctx context.Context, acc Account, req Request, brief 
 		specs = append(specs, spec{"website", StatusPending, "Tu sitio web, hecho por Creators", brief})
 	}
 	if req.Meta != "" {
-		specs = append(specs, spec{"meta", StatusWaitingMeta,
-			"La conexión con Facebook e Instagram se activa cuando Meta apruebe a AndRho como Tech Provider.", map[string]string{"meta": req.Meta}})
+		if p.MetaReady {
+			specs = append(specs, spec{"meta", StatusWaitingClient, MetaConnectDetail, map[string]string{"meta": req.Meta}})
+		} else {
+			specs = append(specs, spec{"meta", StatusWaitingMeta, MetaWaitingDetail, map[string]string{"meta": req.Meta}})
+		}
 	}
 
 	jobs := []db.ProvisioningJob{}
@@ -406,6 +413,14 @@ func str(v any) string {
 
 // WhatsAppConnectDetail is the whatsapp job's text while it waits for the
 // store.
+// MetaConnectDetail is the meta job's text while it waits for the owner
+// to connect the Page (the panel's "Conectar aquí", or the single-use link
+// AndRho sends; handlers/meta_connect.go). It's done when a Page is chosen.
+// MetaWaitingDetail: the meta job while AndRho's Meta app isn't live yet.
+const MetaWaitingDetail = "La conexión con Facebook e Instagram se activa cuando Meta apruebe la app de AndRho."
+
+const MetaConnectDetail = "Conecta tu Facebook e Instagram desde el panel: sección Facebook e Instagram → Conectar aquí, o con el enlace que te enviamos."
+
 const WhatsAppConnectDetail = "Conecta tu WhatsApp desde el panel: Configuración → WhatsApp de tu negocio. Tus compradores verán tu nombre y tu número."
 
 func jobEventText(kind, status string) string {

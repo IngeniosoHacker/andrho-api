@@ -26,11 +26,14 @@ import (
 	"time"
 )
 
-// Scopes are the permissions AndRho asks a seller for (spec §2.3).
+// Scopes are the permissions AndRho asks a business for: the live sales
+// (spec §2.3) plus the first round of "Facebook e Instagram" (README,
+// "Meta: auditoría de permisos"): Instagram posts and the catalog.
 var Scopes = []string{
 	"pages_show_list", "pages_read_engagement", "pages_read_user_content",
 	"pages_manage_engagement", "pages_manage_metadata", "pages_messaging",
 	"pages_manage_posts", "business_management",
+	"instagram_basic", "instagram_content_publish", "catalog_management",
 }
 
 // WebhookFields are the Page events AndRho subscribes to.

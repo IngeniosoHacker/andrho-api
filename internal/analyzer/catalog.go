@@ -44,7 +44,7 @@ var Modules = map[string]Module{
 	"marketing":      {"marketing", "Marketing y campañas", "Qué campaña trae ventas de verdad.", "crecimiento", ""},
 	"sitio_web":      {"sitio_web", "Sitio web", "Tu sitio, hecho por Creators, con medición incluida.", "crecimiento", "website"},
 	"tracking":       {"tracking", "Rastreador web", "Mide tu sitio actual: visitas, búsquedas e IA.", "crecimiento", ""},
-	"redes":          {"redes", "Redes sociales", "Tus redes medidas junto con tus ventas.", "crecimiento", ""},
+	"redes":          {"redes", "Facebook e Instagram", "Publica y programa desde tu inventario, catálogo sincronizado y Marketplace asistido; todo medido junto a tus ventas.", "crecimiento", ""},
 	"redes_creacion": {"redes_creacion", "Creación de redes", "Tus páginas en Meta y TikTok, listas para vender.", "crecimiento", ""},
 	"whatsapp":       {"whatsapp", "WhatsApp Business", "Atiende y vende por WhatsApp desde AndRho.", "clientes", "whatsapp"},
 	"creators":       {"creators", "Creators", "Diseñadores y programadores reales a tu disposición.", "crecimiento", ""},

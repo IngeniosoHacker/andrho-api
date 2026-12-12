@@ -201,7 +201,7 @@ func (h *Handler) Register(c *gin.Context) {
 	}
 
 	var answers json.RawMessage = []byte(`{}`)
-	var sectors []string
+	var sectors, salesMethods, socialNetworks []string
 	hasWebsite := ""
 	var kit *brand.Kit
 	if req.Kit != nil {
@@ -211,6 +211,7 @@ func (h *Handler) Register(c *gin.Context) {
 	if req.Answers != nil {
 		clean := analyzer.Sanitize(*req.Answers)
 		sectors = clean.Sectors
+		salesMethods, socialNetworks = clean.SalesMethods, clean.SocialNetworks
 		hasWebsite = clean.HasWebsite
 		answers, _ = json.Marshal(clean)
 		if kit != nil {
@@ -224,7 +225,7 @@ func (h *Handler) Register(c *gin.Context) {
 		kit = nil
 	}
 	// The type of business: the configuration on top of the analysis.
-	businessType := business.Classify(sectors, req.Description)
+	businessType := business.ClassifyAnswers(sectors, salesMethods, socialNetworks, req.Description)
 
 	ctx := c.Request.Context()
 	acc, user, status, msg := h.createAccountWithOwner(ctx, req.Email, req.Password, req.CompanyName, req.DisplayName, req.Plan)
@@ -273,6 +274,11 @@ func (h *Handler) Register(c *gin.Context) {
 	pr.FillType(businessType, hasWebsite)
 	// Parte B: the site is always offered, but only built (service + Creator
 	// task) when the plan or an add-on includes it.
+	// Facebook e Instagram is locked on plans without Social: no job that
+	// could never finish (it appears in the panel once the plan has it).
+	if !checkout.Caps.Social {
+		pr.Meta = ""
+	}
 	siteOffered := false
 	if pr.WebPage != nil && *pr.WebPage && !checkout.Caps.Website {
 		no := false

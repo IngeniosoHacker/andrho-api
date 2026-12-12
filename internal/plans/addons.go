@@ -97,8 +97,14 @@ func whatsAppControl(commands int, own bool) func(*Capabilities, int) {
 var steps = []step{
 	{From: "base", To: "plataforma", Addons: []Addon{
 		{FeatureID: "usuario_extra", Label: "Usuario extra", Detail: "Una persona más de tu equipo en AndRho (+1).", Weight: 4, MaxQty: 1, apply: addUsers(1)},
-		{FeatureID: "facebook_instagram", Label: "Facebook e Instagram", Detail: "Tus redes medidas junto con tus ventas.", Weight: 12, MaxQty: 1,
-			apply: func(c *Capabilities, _ int) { c.Social = true }},
+		{FeatureID: "facebook_instagram", Label: "Facebook e Instagram", Detail: "Publica y programa desde tu inventario, con tu catálogo al día (las publicaciones al mes de Plataforma).", Weight: 12, MaxQty: 1,
+			apply: func(c *Capabilities, _ int) {
+				// Social with Plataforma's monthly posts: Social alone would leave 0.
+				c.Social = true
+				if p, ok := Get("plataforma"); ok && c.SocialPosts != Unlimited && c.SocialPosts < p.Caps.SocialPosts {
+					c.SocialPosts = p.Caps.SocialPosts
+				}
+			}},
 		{FeatureID: "soporte_chat", Label: "Soporte por chat", Detail: "Escríbenos y te ayudamos en el día.", Weight: 4, MaxQty: 1,
 			apply: func(c *Capabilities, _ int) { c.Support = "chat" }},
 	}},
@@ -463,6 +469,7 @@ func keepBest(after, plan Capabilities) Capabilities {
 	}
 	after.Branches = maxLimit(after.Branches, plan.Branches)
 	after.Users = maxLimit(after.Users, plan.Users)
+	after.SocialPosts = maxLimit(after.SocialPosts, plan.SocialPosts)
 	if after.WhatsAppCommands < plan.WhatsAppCommands {
 		after.WhatsAppCommands = plan.WhatsAppCommands
 	}

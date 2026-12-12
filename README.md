@@ -269,6 +269,13 @@ growth, wants order/control, runs on paper, scattered data, company size,
 breadth of areas…), each plan has a weight per signal, the highest weighted
 sum wins (ties go to the broader plan) and the strongest signals become the
 `reasons`. Tuned with the profiles in `recommend_test.go`.
+Selling through a Facebook or Instagram page (`salesMethods` has `redes`
+and `socialNetworks` has `facebook` or `instagram`) is its own signal
+(`socialSelling`). In `/analyzer/suggest`, when affordability
+(`internal/afford`) leaves such a business on a plan without the Social
+capability, `socialFloor` (`handlers/analyzer.go`) recommends the first plan
+that has it if the business can stretch to it (`p_stretch` ≥ 0.5); if not,
+the plan stays and `afford_reason` says where Facebook and Instagram start.
 
 ### `GET /progress`
 
@@ -327,7 +334,7 @@ the background:
 | `erp` | Odoo + PostgreSQL on the VPS (`VPS/odoo/provision-client.sh` over SSH, `ODOO_MODULES` = the list above, image built from `andrho_odoo`); the access is stored in `odoo_connections`, password encrypted with `SECRETS_KEY` | `VPS_*` (`esperando_vps`) |
 | `whatsapp` | With `WHATSAPP_EMBEDDED_SIGNUP_ENABLED`: waits for the store to connect its number from the dashboard (`esperando_cliente`), then shows the connection's progress; at start-up, jobs left in `esperando_meta` move there. Without it: the client in AndRho's WhatsApp solution (`VPS/whatsapp/register-client.sh`) | the store (`esperando_cliente`), or the VPS then Meta (`esperando_meta`) |
 | `website` | The client's site (its own Railway service, see **Websites**) and a website task for Creators (`creator_tasks`) with the brand brief, assigned by the matching. Only when the plan or the `sitio_web_basico` add-on includes a website; otherwise the site is recorded as `offered` and starts by itself when the plan changes (`PATCH /account/plan`) | Railway (background) |
-| `meta` | Nothing yet | Meta's Tech Provider approval |
+| `meta` | Waits for the owner to connect the Page (`esperando_cliente`: the panel's "Conectar aquí" or a single-use link, see Conectar Meta); done (`listo`) when a Page is chosen. At start-up, jobs left in `esperando_meta` move to `esperando_cliente` | the owner |
 
 While the `erp` job runs, the script's `PROGRESS <0-100> <text>` lines
 update the job's `progress` and `detail`, so the dashboard shows how far the
@@ -473,6 +480,144 @@ WhatsApp and then on by default, or in the test mode off by default;
 End-to-end test (real Postgres and Odoo, fake Graph API):
 `LIVE_IT_PG=… LIVE_IT_ODOO=… LIVE_IT_ODOO_DB=… go test -tags integration -run TestLiveEndToEnd ./internal/handlers/`.
 
+### Facebook e Instagram: the `facebook` insights section, `GET /public/media/:token`
+
+AndRho as "run your business on Facebook and Instagram from your ERP". The
+ERP is the source of truth (products, stock, prices); Meta is the channel.
+Everything goes through suggestions: AndRho detects (rules in Go,
+`internal/insights/facebook.go`; Claude only words them), the owner
+accepts in the panel (the suggestion shows the exact text that will be
+published), AndRho executes (`internal/handlers/social.go`), and the ERP's
+`andrho_social` module records what was published, where and when.
+
+| Rule | Detects | Action on accept (`insights.Action.Type`) |
+|---|---|---|
+| Slow stock | ≥ 5 units and < 10 % sold in 30 days | `meta_post`: one post (one photo or a gallery of up to 10) on the Page and on Instagram, with the caption built from the ERP; scheduled at the Page's best slot when there is one |
+| New products | created in the last 14 days, not in the catalog | `meta_catalog_sync`: upsert into the business's Meta catalog (created the first time in the Page's business portfolio) |
+| Best slot | among the last 60 posts (≥ 8), the weekday + hour + format with ≥ 30 % more reactions + comments + shares | a `social` Creator task: "Repite el formato con varias fotos el jueves a las 7 pm" |
+| Marketplace | 1–4 units, ≥ Q100, no sales in 30 days | `marketplace_draft`: a listing per product in the ERP (Redes sociales → Marketplace) for a person to copy into Marketplace and mark published. **There is no Marketplace API for regular sellers: no scraping, no scripted browser.** |
+
+Products AndRho posted or listed in the last 14 days aren't suggested again.
+
+- The first accepted action installs `andrho_social` in the ERP. Failures
+  move the suggestion back to `sugerida` with the reason in `report`.
+- Page posts: `meta.PagePost` (scheduled by Meta itself: 10 min to 30 days
+  ahead). Instagram can't schedule through the API: the post waits in
+  `meta_scheduled_posts` and `SocialLoop` (every minute) publishes it.
+- Instagram and the catalog download the images themselves and the ERP
+  isn't public: `GET /public/media/:token` serves a product's image from a
+  signed link (HMAC with a key derived from `JWT_SECRET`, account + product +
+  expiry: 2 h for Instagram, 400 days for the catalog, renewed on each sync).
+  Needs `API_PUBLIC_URL`.
+- The catalog needs the business's **user** token (a Page token can't
+  manage catalogs): `GET /meta/callback` now also stores it sealed in
+  `meta_accounts`, with the business and catalog ids.
+- The best-slot rule reads reaction, comment and share counts
+  (`pages_read_engagement`), not Page Insights metrics, which Meta keeps
+  removing (`impressions`, `page_fans` in Nov 2025; reach in v26 / Jun 2026).
+- The live sales stay as they are, one of the Facebook modules, sharing the
+  same Meta connection (`meta_pages`) and the same `meta.Scopes`.
+
+The dashboard's **Facebook e Instagram** section (`social_api.go`, gated by
+the plan's `Social` capability, Plataforma and up; `features.facebook` in
+`GET /auth/me`):
+
+- `GET /social/status`: the Page, its Instagram, the catalog, the ERP and
+  whether live sales are on (the section's En vivo tab).
+- `GET /social/meta/connect` (admin): the same Facebook Login as the live
+  sales without needing them on; the callback returns to `#/facebook`
+  unless the account sells live (`#/envivo`).
+- `GET /social/posts[?channel=facebook|instagram|catalog|marketplace]`,
+  `GET /social/catalog`: read from the ERP's `andrho_social`.
+- `POST /social/marketplace/:id/published` (editor, `{url}` optional): the
+  owner or a Creator published the listing.
+- `GET /social/metrics`: the Page's last 60 posts by format and weekday,
+  and the five that did best.
+- Accepting a Facebook suggestion without the capability answers 402
+  `{"code": "plan"}`; `POST /insights/facebook` answers 403.
+
+**Mixed design** (live sales and every Facebook module): the owner decides
+and approves in AndRho's panel (on the phone); the staff works the result
+in the ERP with normal list, kanban and form views; andrho-api is the
+engine (Meta webhooks, tokens, Messenger, Claude, the rules). The ERP never
+stores Meta tokens nor talks to Meta. Live sales: the panel connects the
+Page, organizes the sale, starts and ends the live, follows comments and
+reservations in real time, publishes what didn't sell and shows the
+summary; the ERP has the lives as records, **Reservas**, the shipping cards
+(Esperando datos → Por preparar → Lista → Enviada → Entregada, printed
+there) and the buyers. The panel only shows the cards' state.
+
+### Conectar Meta: `/meta/connection`, `/meta/links` and `/public/meta/link*`
+
+One connection for the whole Facebook side (live sales and Facebook e
+Instagram): Facebook Login, and with `META_LOGIN_CONFIG_ID` Facebook Login
+for Business, which asks for the Page, Instagram and the catalog in one
+screen (the configuration in Meta's dashboard must list `meta.Scopes`).
+It can be done from the panel or from a link (`meta_connect.go`):
+
+- `POST /meta/links` (admin, Social capability): `{via: copy|whatsapp|email|signup}` →
+  `{url, expires_at, whatsapp_url, mailto}`. The link is
+  `<site>/conectar/meta/?t=<32 random bytes>` (the site's origin comes from
+  `DASHBOARD_URL`), valid **72 h**, **single use**, tied to the account;
+  only its SHA-256 is stored (`meta_connect_links`) and creating one revokes
+  the account's unused ones. `DELETE /meta/links` revokes them.
+  A login that fails at Meta (error, no Pages) doesn't use the link up.
+- `PUT /meta/page` (admin, Social capability): `{page_id}` picks the Page
+  AndRho posts on when the login brought several (the panel's Facebook e
+  Instagram section; `PUT /live/meta/page` is the same for live sales).
+- The page (`andrho-tracker-dashboard/web/conectar/meta/`, `noindex`) reads
+  `GET /public/meta/link?t=` (company, status, each permission in plain
+  words) and `POST /public/meta/link/start {t}` gives the login URL; the
+  OAuth `state` names the link. `GET /meta/callback` **consumes it**
+  atomically (only once, only for its account, only while valid; a login
+  cancelled at Facebook doesn't use it), stores the user and Page tokens
+  sealed, and goes back to the page with `?r=ok&s=<select>`: for one hour
+  `GET|POST /public/meta/link/pages` lists and selects the Page of that
+  account only.
+- `GET /meta/connection`: connected, the Pages, the permissions missing
+  (`/me/permissions` against `meta.Scopes`), the login's state (`ok`,
+  `expiring` within 14 days, `expired`, from `/debug_token`: the user token
+  and the 90-day data access), whether to reconnect, and the last link.
+- Events: `meta_link_created`, `meta_link_opened`, `meta_link_used`,
+  `meta_link_revoked`, `meta_connected`, `meta_page_selected`.
+- The signup ends with an optional "Conecta tu Facebook" (a link with
+  `via: signup`), which can be skipped.
+- Next: WhatsApp's Embedded Signup joins as one more product of the same
+  link (`meta_connect_links.products`).
+
+No new variables (`META_LOGIN_CONFIG_ID`, `DASHBOARD_URL`, `API_PUBLIC_URL`
+already exist). Migration: `meta_connect_links` (schema.sql).
+
+### Meta: auditoría de permisos (App Review)
+
+Audited Dec 2026 against Meta's docs. Every permission needs **Advanced
+Access** through App Review (AndRho uses Pages it doesn't own), Business
+Verification, and one successful call with each permission in the 30 days
+before submitting. Each permission is one more screencast: the set is kept
+minimal.
+
+| Función | API | Permiso | App Review | Guatemala | Decisión |
+|---|---|---|---|---|---|
+| Publicar en la página (texto, foto, galería) | `/{page}/photos` sin publicar + `/{page}/feed` con `attached_media` | `pages_manage_posts` (+ `pages_read_engagement`, `pages_show_list`) | Ya en la del live | Sí | ✅ Ronda 1 |
+| Programar en la página | `/{page}/feed` con `published=false`, `scheduled_publish_time`, `unpublished_content_type=SCHEDULED` | los mismos | Ya en la del live | Sí | ✅ Ronda 1 (10 min a 30 días) |
+| Publicar en Instagram (foto, carrusel ≤ 10) | `/{ig-user}/media` + `media_publish` | `instagram_basic` + `instagram_content_publish` | Sí (2 nuevos) | Sí (cuenta profesional ligada a la página) | ✅ Ronda 1 (100 publicaciones / 24 h; sin programación por API) |
+| Comentarios de Instagram | `/{ig-media}/comments` + webhooks | `instagram_manage_comments` | Sí | Sí | ⏸ Ronda 2 |
+| Messenger como bandeja + CRM | Send API + webhooks (ya existen) | `pages_messaging` (+ `pages_manage_metadata`) | Ya en la del live | Sí | ✅ Ronda 1 (ventana de 24 h) |
+| Instagram Direct como bandeja | Instagram Messaging API | `instagram_manage_messages` | Sí | Sí | ⏸ Ronda 2 |
+| Responder después de 24 h (hasta 7 días) | etiqueta `HUMAN_AGENT` | función Human Agent | Sí, aparte | Sí | ⏸ Si se pide |
+| Catálogo desde Odoo | `/{catalog}/items_batch` (vertical commerce) | `catalog_management` (+ `business_management`) | Sí (nuevo) | La API sí | ✅ Ronda 1 |
+| Uso del catálogo | — | — | — | Tienda y etiquetas de productos **sin confirmar** en GT; el pago ya no es dentro de la app desde sept. 2025 | Anuncios de catálogo y catálogo de WhatsApp; Tienda y etiquetas de productos solo después de confirmarlo en Commerce Manager |
+| Facebook Marketplace | **No hay API pública**: solo programas de socios aprobados | — | Programa de socios | No para vendedores comunes | ✅ Flujo asistido (borrador en Odoo, copiar y publicar a mano); nunca scraping ni automatizar el navegador |
+| Métricas de la página | Page Insights | `read_insights` | Sí | Sí | ⏸ Por ahora no: la regla de horario usa reacciones, comentarios y compartidos (`pages_read_engagement`) |
+| Métricas de Instagram | `/{ig-media}/insights` | `instagram_manage_insights` | Sí | Sí | ⏸ Ronda 2 |
+
+`meta.Scopes`, round 1: `pages_show_list`, `pages_read_engagement`,
+`pages_read_user_content`, `pages_manage_engagement`,
+`pages_manage_metadata`, `pages_messaging`, `pages_manage_posts`,
+`business_management`, `instagram_basic`, `instagram_content_publish`,
+`catalog_management`. To check before submitting: whether
+`pages_manage_engagement` is needed besides `pages_messaging` for the
+private replies (one screencast less).
 ### Meta's privacy callbacks: `POST /meta/data-deletion`, `POST /meta/deauthorize`
 
 Required to take the Meta app Live (App settings → Basic): **Data deletion
@@ -606,7 +751,10 @@ the plan's monthly quota (`quota_reached` tells when one was held back).
 analysis, each account has a type: `servicios` (plumbing, electricity,
 workshops…), `restaurantes` (food) or `ventas` (reselling products it
 doesn't make); manufacturing has none for now. It's inferred at signup from
-the sectors (or the description) and changed with `GET|PUT
+the sectors (or the description); `business.ClassifyAnswers` makes it
+`en_vivo` ("Vende en redes") instead of `ventas` or none when the business
+sells through its Facebook or Instagram page, or its description talks
+about lives, Marketplace or selling "por redes" and changed with `GET|PUT
 /account/business-type` (admin+). A type adds, after the analysis' own
 picks, the modules businesses like it use (`type_modules` in the analyzer's
 result), its Odoo apps to the ERP (e.g. `pos_restaurant`, `project`), the

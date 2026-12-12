@@ -56,6 +56,7 @@ func (h *Handler) metaForget(c *gin.Context, source string) {
 		accounts[p.AccountID] = true
 	}
 	for acc := range accounts {
+		_ = db.DeleteMetaAccount(ctx, h.Accounts, acc) // the login (user token) that connected them
 		msg := "Facebook nos pidió borrar los datos de tu conexión: desconectamos tu página. Puedes volver a conectarla cuando quieras."
 		if source == "deauthorize" {
 			msg = "Quitaste a AndRho de tu Facebook: desconectamos tu página y borramos su acceso."

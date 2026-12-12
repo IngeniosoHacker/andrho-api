@@ -222,3 +222,11 @@ func MoveWhatsAppJobsToClient(ctx context.Context, pool *pgxpool.Pool, status, d
 		WHERE kind = 'whatsapp' AND status IN ('esperando_meta', 'esperando_vps', 'pendiente', 'error')`, status, detail)
 	return tag.RowsAffected(), err
 }
+
+// FinishMetaJob marks the account's meta jobs done once a Page is
+// connected (nothing happens when it has none or they're already done).
+func FinishMetaJob(ctx context.Context, pool *pgxpool.Pool, accountID, detail string) error {
+	_, err := pool.Exec(ctx, `UPDATE provisioning_jobs SET status = 'listo', detail = $2, progress = 100, updated_at = now()
+		WHERE account_id = $1 AND kind = 'meta' AND status <> 'listo'`, accountID, detail)
+	return err
+}
