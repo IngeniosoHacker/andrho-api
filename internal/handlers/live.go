@@ -209,11 +209,23 @@ func (h *Handler) LiveMetaConnect(c *gin.Context) {
 
 // back is where the callback sends the seller: the dashboard's En vivo.
 func (h *Handler) liveBack(result string) string {
+	return h.dashboardBack("envivo", result)
+}
+
+func (h *Handler) dashboardBack(section, result string) string {
 	base := h.Cfg.DashboardURL
 	if base == "" {
 		base = "/dashboard/"
 	}
-	return strings.TrimRight(base, "/") + "/#/envivo?meta=" + url.QueryEscape(result)
+	return strings.TrimRight(base, "/") + "/#/" + section + "?meta=" + url.QueryEscape(result)
+}
+
+// metaBack: En vivo for accounts selling live, else Facebook e Instagram.
+func (h *Handler) metaBack(ctx context.Context, accountID, result string) string {
+	if st, err := h.liveFeature(ctx, accountID); err == nil && st.Enabled {
+		return h.liveBack(result)
+	}
+	return h.dashboardBack("facebook", result)
 }
 
 // MetaCallback handles GET /meta/callback (public): Facebook Login comes
@@ -229,7 +241,7 @@ func (h *Handler) MetaCallback(c *gin.Context) {
 	userToken, err := h.Meta.ExchangeCode(ctx, c.Query("code"), h.metaRedirectURI())
 	if err != nil {
 		log.Printf("meta: exchange code for %s: %v", accountID, err)
-		c.Redirect(http.StatusFound, h.liveBack("error"))
+		c.Redirect(http.StatusFound, h.metaBack(ctx, accountID, "error"))
 		return
 	}
 	// The user token is what manages the catalog (social.go); sealed, like
@@ -242,13 +254,13 @@ func (h *Handler) MetaCallback(c *gin.Context) {
 	pages, err := h.Meta.Pages(ctx, userToken)
 	if err != nil || len(pages) == 0 {
 		log.Printf("meta: pages for %s: %v (%d)", accountID, err, len(pages))
-		c.Redirect(http.StatusFound, h.liveBack("no_pages"))
+		c.Redirect(http.StatusFound, h.metaBack(ctx, accountID, "no_pages"))
 		return
 	}
 	for _, p := range pages {
 		sealed, err := h.Secrets.Seal(p.AccessToken)
 		if err != nil {
-			c.Redirect(http.StatusFound, h.liveBack("error"))
+			c.Redirect(http.StatusFound, h.metaBack(ctx, accountID, "error"))
 			return
 		}
 		if err := db.SaveMetaPage(ctx, h.Accounts, db.MetaPage{PageID: p.ID, AccountID: accountID, Name: p.Name, Picture: p.Picture,
@@ -262,7 +274,7 @@ func (h *Handler) MetaCallback(c *gin.Context) {
 		}
 	}
 	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, &userID, "meta_connected", fmt.Sprintf("Facebook conectado: %d página(s)", len(pages)))
-	c.Redirect(http.StatusFound, h.liveBack("ok"))
+	c.Redirect(http.StatusFound, h.metaBack(ctx, accountID, "ok"))
 }
 
 func (h *Handler) selectPage(ctx context.Context, accountID, pageID string) error {

@@ -53,6 +53,10 @@ func (h *Handler) RunInsights(c *gin.Context) {
 		src.Odoo = cl
 	}
 	if section == "facebook" {
+		if st, err := h.facebookFeature(ctx, claims.AccountID); err != nil || !st.Available {
+			c.JSON(http.StatusForbidden, gin.H{"error": "plan", "message": "Facebook e Instagram vienen desde el plan Plataforma."})
+			return
+		}
 		h.socialSources(ctx, claims.AccountID, &src)
 	}
 	actx, cancel := context.WithTimeout(ctx, 40*time.Second)

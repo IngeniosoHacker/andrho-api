@@ -193,6 +193,11 @@ func (h *Handler) UpdateSuggestionStatus(c *gin.Context) {
 				c.JSON(http.StatusPaymentRequired, gin.H{"error": msg, "code": "creator_quota"})
 				return
 			}
+			if errors.Is(err, errPlanFeature) {
+				_, msg, _ := strings.Cut(err.Error(), ": ")
+				c.JSON(http.StatusPaymentRequired, gin.H{"error": msg, "code": "plan"})
+				return
+			}
 			respondError(c, http.StatusInternalServerError, "no pudimos asignar esta sugerencia; intenta de nuevo")
 			return
 		}

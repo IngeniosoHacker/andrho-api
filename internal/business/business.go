@@ -68,7 +68,7 @@ var Profiles = map[string]Profile{
 		Examples:    []string{"plomería", "electricidad", "talleres", "limpieza", "consultoría", "clínicas"},
 		Modules:     []string{"clientes", "agenda", "finanzas", "whatsapp", "sitio_web", "tracking"},
 		OdooApps:    []string{"crm", "sale_management", "calendar", "project"},
-		Sections:    []string{"inicio", "prospectos", "clientes", "web", "social", "resumen", "inventario", "sucursales", "usuarios"},
+		Sections:    []string{"inicio", "prospectos", "clientes", "web", "facebook", "resumen", "inventario", "sucursales", "usuarios"},
 		Focus: []string{
 			"Qué tan rápido respondes a quien te pide una cotización",
 			"Cuántas cotizaciones se convierten en trabajos",
@@ -92,7 +92,7 @@ var Profiles = map[string]Profile{
 		Examples:    []string{"restaurantes", "cafeterías", "comedores", "panaderías", "pizzerías", "food trucks"},
 		Modules:     []string{"ventas", "inventario", "vencimientos", "mermas", "compras", "clientes", "sitio_web"},
 		OdooApps:    []string{"point_of_sale", "pos_restaurant", "product_expiry", "purchase"},
-		Sections:    []string{"inicio", "inventario", "clientes", "sucursales", "web", "social", "resumen", "prospectos", "usuarios"},
+		Sections:    []string{"inicio", "inventario", "clientes", "sucursales", "web", "facebook", "resumen", "prospectos", "usuarios"},
 		Focus: []string{
 			"Qué platillos se venden y cuáles no",
 			"Ingredientes por vencer y lo que se tira",
@@ -116,7 +116,7 @@ var Profiles = map[string]Profile{
 		Examples:    []string{"tiendas", "ferreterías", "boutiques", "distribuidoras", "ventas en línea"},
 		Modules:     []string{"ventas", "inventario", "compras", "clientes", "logistica", "sitio_web"},
 		OdooApps:    []string{"point_of_sale", "purchase", "sale_management"},
-		Sections:    []string{"inicio", "inventario", "clientes", "web", "social", "sucursales", "prospectos", "resumen", "usuarios"},
+		Sections:    []string{"inicio", "inventario", "clientes", "web", "facebook", "sucursales", "prospectos", "resumen", "usuarios"},
 		Focus: []string{
 			"Productos que se agotan y los que no se mueven",
 			"Cuándo y cuánto pedirle a cada proveedor",
@@ -146,7 +146,7 @@ func init() {
 		// seller opens "En vivo" (POST /live/setup), so a signup never
 		// depends on the ERP image having it yet.
 		OdooApps: []string{},
-		Sections: []string{"inicio", "envivo", "inventario", "clientes", "social", "resumen", "usuarios", "web", "sucursales", "prospectos"},
+		Sections: []string{"inicio", "envivo", "inventario", "clientes", "facebook", "resumen", "usuarios", "web", "sucursales", "prospectos"},
 		Focus: []string{
 			"Cuántos apartados se confirman en cada live",
 			"Qué artículos se venden primero y a qué hora vendes más",
@@ -174,7 +174,7 @@ func init() {
 		// hr for the staff (andrho_workforce is installed when Personal is
 		// turned on), project for the works themselves.
 		OdooApps: []string{"hr", "project"},
-		Sections: []string{"inicio", "personal", "usuarios", "inventario", "resumen", "sucursales", "web", "social", "clientes", "prospectos"},
+		Sections: []string{"inicio", "personal", "usuarios", "inventario", "resumen", "sucursales", "web", "facebook", "clientes", "prospectos"},
 		Focus: []string{
 			"Cuánto personal tienes en cada obra",
 			"Qué cuadrillas no reportaron hoy",

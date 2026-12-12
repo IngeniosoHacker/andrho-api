@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/IngeniosoHacker/andrho-api/internal/config"
 	"github.com/IngeniosoHacker/andrho-api/internal/db"
+	"github.com/IngeniosoHacker/andrho-api/internal/meta"
 )
 
 func TestMediaToken(t *testing.T) {
@@ -43,5 +45,25 @@ func TestSocialActionsAreAndRhos(t *testing.T) {
 	}
 	if sectionSkillOf("facebook") != "social" {
 		t.Fatal("facebook Creator tasks are social work")
+	}
+}
+
+func TestSocialMetrics(t *testing.T) {
+	gtz := time.FixedZone("GT", -6*3600)
+	posts := []meta.PostStat{
+		{ID: "P_1", Created: time.Date(2026, 12, 10, 19, 0, 0, 0, gtz), Format: "carrusel", Reactions: 20, Comments: 5},
+		{ID: "P_2", Created: time.Date(2026, 12, 10, 19, 0, 0, 0, gtz), Format: "carrusel", Reactions: 10},
+		{ID: "P_3", Created: time.Date(2026, 12, 7, 9, 0, 0, 0, gtz), Format: "foto", Reactions: 3},
+	}
+	m := socialMetrics(posts)
+	if m["posts"] != 3 || m["engagement"] != 38 {
+		t.Fatalf("%v", m)
+	}
+	f := m["formats"]
+	if s := fmt.Sprintf("%+v", f); !strings.HasPrefix(s, "[{Label:carrusel Posts:2 Avg:17.5}") {
+		t.Fatalf("formats %s", s)
+	}
+	if s := fmt.Sprintf("%+v", m["weekdays"]); !strings.Contains(s, "Jueves Posts:2") || !strings.Contains(s, "Lunes Posts:1") {
+		t.Fatalf("weekdays %s", s)
 	}
 }

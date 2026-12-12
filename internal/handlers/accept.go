@@ -63,7 +63,11 @@ func sectionSkillOf(section string) string {
 func (h *Handler) acceptSuggestion(ctx context.Context, accountID string, s db.Suggestion) (*db.SuggestionAssignment, error) {
 	act := suggestionAction(s)
 	if socialActions[act.Type] {
-		// Facebook e Instagram: AndRho does it itself (social.go).
+		// Facebook e Instagram: AndRho does it itself (social.go), if the
+		// plan still includes it.
+		if st, err := h.facebookFeature(ctx, accountID); err != nil || !st.Available {
+			return nil, fmt.Errorf("%w: Facebook e Instagram vienen desde el plan Plataforma.", errPlanFeature)
+		}
 		go h.runSocialAction(accountID, s, act)
 		return &db.SuggestionAssignment{Kind: "andrho", Status: "en_proceso"}, nil
 	}

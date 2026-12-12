@@ -511,6 +511,24 @@ Products AndRho posted or listed in the last 14 days aren't suggested again.
 - The live sales stay as they are, one of the Facebook modules, sharing the
   same Meta connection (`meta_pages`) and the same `meta.Scopes`.
 
+The dashboard's **Facebook e Instagram** section (`social_api.go`, gated by
+the plan's `Social` capability, Plataforma and up; `features.facebook` in
+`GET /auth/me`):
+
+- `GET /social/status`: the Page, its Instagram, the catalog, the ERP and
+  whether live sales are on (the section's En vivo tab).
+- `GET /social/meta/connect` (admin): the same Facebook Login as the live
+  sales without needing them on; the callback returns to `#/facebook`
+  unless the account sells live (`#/envivo`).
+- `GET /social/posts[?channel=facebook|instagram|catalog|marketplace]`,
+  `GET /social/catalog`: read from the ERP's `andrho_social`.
+- `POST /social/marketplace/:id/published` (editor, `{url}` optional): the
+  owner or a Creator published the listing.
+- `GET /social/metrics`: the Page's last 60 posts by format and weekday,
+  and the five that did best.
+- Accepting a Facebook suggestion without the capability answers 402
+  `{"code": "plan"}`; `POST /insights/facebook` answers 403.
+
 **Mixed design** (live sales and every Facebook module): the owner decides
 and approves in AndRho's panel (on the phone); the staff works the result
 in the ERP with normal list, kanban and form views; andrho-api is the

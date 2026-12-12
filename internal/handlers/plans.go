@@ -107,6 +107,9 @@ func (h *Handler) accountCaps(ctx context.Context, accountID string) (plans.Capa
 // errCreatorQuota: the month's Creator tasks are used up.
 var errCreatorQuota = errors.New("creator quota")
 
+// errPlanFeature: the plan doesn't include what the suggestion needs.
+var errPlanFeature = errors.New("plan feature")
+
 // creatorQuotaLeft is how many Creator tasks the account may still create
 // this month (todo.md B2): the plan's (0/0/1/2/4) plus the creator_task
 // add-ons, minus what it already used. The website build doesn't count.

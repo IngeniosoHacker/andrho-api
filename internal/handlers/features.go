@@ -136,6 +136,9 @@ func (h *Handler) accountFeatures(ctx context.Context, accountID string) map[str
 	if st, err := h.workforceFeature(ctx, accountID); err == nil {
 		out[featureWorkforce] = st
 	}
+	if st, err := h.facebookFeature(ctx, accountID); err == nil {
+		out[featureFacebook] = st
+	}
 	return out
 }
 

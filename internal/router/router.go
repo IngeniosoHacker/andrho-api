@@ -222,6 +222,20 @@ func New(h *handlers.Handler) *gin.Engine {
 		liveGroup.GET("/contacts", h.LiveContacts)
 	}
 
+	// Facebook e Instagram: the dashboard's section (social_api.go); the
+	// suggestions come from POST /insights/facebook. Plan-gated inside
+	// (Social, Plataforma and up).
+	socialGroup := r.Group("/social")
+	socialGroup.Use(requireAuth)
+	{
+		socialGroup.GET("/status", h.SocialStatus)
+		socialGroup.GET("/meta/connect", middleware.RequireRole("admin"), h.SocialMetaConnect)
+		socialGroup.GET("/posts", h.SocialPosts)
+		socialGroup.GET("/catalog", h.SocialCatalog)
+		socialGroup.GET("/metrics", h.SocialMetrics)
+		socialGroup.POST("/marketplace/:id/published", middleware.RequireRole("editor"), h.SocialMarketplacePublished)
+	}
+
 	// Meta (public): Facebook Login's return and the Page webhook (signed
 	// with the app secret).
 	r.GET("/meta/callback", h.MetaCallback)
