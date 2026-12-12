@@ -257,6 +257,11 @@ func New(h *handlers.Handler) *gin.Engine {
 	// Product images for Instagram and the Meta catalog, by signed link
 	// (handlers/social.go): Meta downloads them; the ERP isn't public.
 	r.GET("/public/media/:token", h.PublicMedia)
+	// Meta's privacy callbacks (signed_request) and the deletion status
+	// page's lookup (meta_privacy.go).
+	r.POST("/meta/data-deletion", h.MetaDataDeletion)
+	r.POST("/meta/deauthorize", h.MetaDeauthorize)
+	r.GET("/public/meta/data-deletion/:code", h.PublicMetaDataDeletion)
 	r.POST("/meta/webhook", h.MetaWebhook)
 
 	// AndRho's own team (staff table): admins see AndRho's metrics,

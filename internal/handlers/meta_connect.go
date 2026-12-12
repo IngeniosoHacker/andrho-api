@@ -84,14 +84,6 @@ func hashLinkToken(t string) []byte {
 	return sum[:]
 }
 
-// siteOrigin is andrho.com (from DASHBOARD_URL, which lives on it).
-func (h *Handler) siteOrigin() string {
-	if u, err := url.Parse(h.Cfg.DashboardURL); err == nil && u.Scheme != "" && u.Host != "" {
-		return u.Scheme + "://" + u.Host
-	}
-	return "https://andrho.com"
-}
-
 func (h *Handler) linkBack(result, sel string) string {
 	q := url.Values{"r": {result}}
 	if sel != "" {

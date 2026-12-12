@@ -18,17 +18,20 @@ type MetaPage struct {
 	PageID, AccountID, Name, Picture, IGUserID string
 	Token                                      []byte // sealed
 	Selected, Subscribed                       bool
+	// FBUserID: the app-scoped id of the person who connected it, the one
+	// Meta's data deletion and deauthorize callbacks name.
+	FBUserID string
 }
 
 // SaveMetaPage inserts or refreshes a Page the seller manages.
 func SaveMetaPage(ctx context.Context, pool *pgxpool.Pool, p MetaPage, connectedBy string) error {
 	_, err := pool.Exec(ctx,
-		`INSERT INTO meta_pages (page_id, account_id, name, picture, ig_user_id, token, connected_by)
-		 VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, '')::uuid)
+		`INSERT INTO meta_pages (page_id, account_id, name, picture, ig_user_id, token, connected_by, fb_user_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, '')::uuid, $8)
 		 ON CONFLICT (page_id) DO UPDATE SET account_id = $2, name = $3, picture = $4, ig_user_id = $5, token = $6,
-		   connected_by = NULLIF($7, '')::uuid, updated_at = now(),
+		   connected_by = NULLIF($7, '')::uuid, fb_user_id = $8, updated_at = now(),
 		   selected = CASE WHEN meta_pages.account_id = $2 THEN meta_pages.selected ELSE false END`,
-		p.PageID, p.AccountID, p.Name, p.Picture, p.IGUserID, p.Token, connectedBy)
+		p.PageID, p.AccountID, p.Name, p.Picture, p.IGUserID, p.Token, connectedBy, p.FBUserID)
 	if err != nil {
 		return fmt.Errorf("db: save meta page: %w", err)
 	}
@@ -435,4 +438,51 @@ func UseLiveLinkCode(ctx context.Context, pool *pgxpool.Pool, code, biz, phone s
 func LatestLinkForPhone(ctx context.Context, pool *pgxpool.Pool, biz, phone string) (LiveLinkCode, error) {
 	return scanLink(pool.QueryRow(ctx, `SELECT `+linkCols+` FROM live_link_codes WHERE business_phone_id = $1 AND wa_phone = $2
 		ORDER BY used_at DESC NULLS LAST LIMIT 1`, biz, phone))
+}
+
+// DeleteMetaPagesOfUser removes every Page (and its sealed token) the
+// person connected, for Meta's data deletion and deauthorize callbacks. It
+// returns them, so the caller can unsubscribe and tell each account.
+func DeleteMetaPagesOfUser(ctx context.Context, pool *pgxpool.Pool, fbUserID string) ([]MetaPage, error) {
+	if fbUserID == "" {
+		return nil, nil
+	}
+	rows, err := pool.Query(ctx, `DELETE FROM meta_pages WHERE fb_user_id = $1 RETURNING `+pageCols, fbUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MetaPage{}
+	for rows.Next() {
+		p, err := scanPage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// RecordMetaDataDeletion stores a deletion request and its outcome.
+func RecordMetaDataDeletion(ctx context.Context, pool *pgxpool.Pool, code, fbUserID, source string, pages int) error {
+	_, err := pool.Exec(ctx, `INSERT INTO meta_data_deletions (code, fb_user_id, source, pages_deleted, completed_at)
+		VALUES ($1, $2, $3, $4, now())`, code, fbUserID, source, pages)
+	return err
+}
+
+// MetaDataDeletion is a deletion request's status.
+type MetaDataDeletion struct {
+	Code                   string
+	PagesDeleted           int
+	CreatedAt, CompletedAt *time.Time
+}
+
+func GetMetaDataDeletion(ctx context.Context, pool *pgxpool.Pool, code string) (MetaDataDeletion, error) {
+	d := MetaDataDeletion{Code: code}
+	err := pool.QueryRow(ctx, `SELECT pages_deleted, created_at, completed_at FROM meta_data_deletions WHERE code = $1`, code).
+		Scan(&d.PagesDeleted, &d.CreatedAt, &d.CompletedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return d, ErrNotFound
+	}
+	return d, err
 }

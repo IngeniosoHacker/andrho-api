@@ -44,6 +44,8 @@ func TestMetaConnectLink(t *testing.T) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/oauth/access_token"):
 			w.Write([]byte(`{"access_token":"USERTOKEN"}`))
+		case strings.HasSuffix(r.URL.Path, "/me"):
+			w.Write([]byte(`{"id":"FBU1"}`))
 		case strings.HasSuffix(r.URL.Path, "/me/accounts"):
 			w.Write([]byte(`{"data":[{"id":"PG1","name":"Tienda Uno","access_token":"PT1","instagram_business_account":{"id":"IG1"}},{"id":"PG2","name":"Tienda Dos","access_token":"PT2"}]}`))
 		case strings.HasSuffix(r.URL.Path, "/subscribed_apps"):

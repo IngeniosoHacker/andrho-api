@@ -101,3 +101,10 @@ func CountSocialPostsThisMonth(ctx context.Context, pool *pgxpool.Pool, accountI
 		   AND status IN ('aceptada_en_proceso', 'terminada') AND updated_at >= date_trunc('month', now())`, accountID).Scan(&n)
 	return n, err
 }
+
+// DeleteMetaAccount forgets the business's Meta login (Meta's data deletion
+// and deauthorize callbacks).
+func DeleteMetaAccount(ctx context.Context, pool *pgxpool.Pool, accountID string) error {
+	_, err := pool.Exec(ctx, `DELETE FROM meta_accounts WHERE account_id = $1`, accountID)
+	return err
+}

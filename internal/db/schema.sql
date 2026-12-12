@@ -779,3 +779,17 @@ CREATE TABLE IF NOT EXISTS meta_connect_links (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_meta_connect_links_account ON meta_connect_links (account_id);
+-- Meta's data deletion and deauthorize callbacks (meta_privacy.go) name the
+-- person by their app-scoped id: which Pages they connected.
+ALTER TABLE meta_pages ADD COLUMN IF NOT EXISTS fb_user_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_meta_pages_fb_user ON meta_pages (fb_user_id) WHERE fb_user_id <> '';
+-- A data deletion request from Meta: its confirmation code is what the
+-- person checks at andrho.com/eliminar-datos/?codigo=...
+CREATE TABLE IF NOT EXISTS meta_data_deletions (
+  code          TEXT PRIMARY KEY,
+  fb_user_id    TEXT NOT NULL,
+  source        TEXT NOT NULL DEFAULT 'data_deletion', -- data_deletion | deauthorize
+  pages_deleted INTEGER NOT NULL DEFAULT 0,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  completed_at  TIMESTAMPTZ
+);

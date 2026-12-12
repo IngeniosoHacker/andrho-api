@@ -308,6 +308,7 @@ func (h *Handler) saveMetaLogin(ctx context.Context, accountID, userID, code str
 			log.Printf("meta: save user token for %s: %v", accountID, err)
 		}
 	}
+	fbUserID, _ := h.Meta.MeID(ctx, userToken) // for Meta's data deletion callback
 	pages, err := h.Meta.Pages(ctx, userToken)
 	if err != nil {
 		return fmt.Errorf("pages: %w", err)
@@ -321,7 +322,7 @@ func (h *Handler) saveMetaLogin(ctx context.Context, accountID, userID, code str
 			return err
 		}
 		if err := db.SaveMetaPage(ctx, h.Accounts, db.MetaPage{PageID: p.ID, AccountID: accountID, Name: p.Name, Picture: p.Picture,
-			IGUserID: p.IGUserID, Token: sealed}, userID); err != nil {
+			IGUserID: p.IGUserID, Token: sealed, FBUserID: fbUserID}, userID); err != nil {
 			log.Printf("meta: save page %s: %v", p.ID, err)
 		}
 	}
