@@ -117,6 +117,19 @@ tienda, que Meta le cobra a la tienda). Sin WhatsApp conectado, todo va por
 Messenger. El panel muestra clientes y prospectos de cada live, su medio
 preferido y cuántos prospectos pasaron a clientes.
 
+### Facebook e Instagram (en desarrollo)
+AndRho administra el negocio en Facebook e Instagram desde el ERP: Odoo es la
+fuente de verdad (productos, existencias, precios) y Meta es el canal. AndRho
+sugiere publicar lo que tiene mucho inventario y poca venta, agregar los
+productos nuevos al catálogo de Meta, repetir el día, la hora y el formato
+que mejor le funcionan a la página, y preparar anuncios de Marketplace. El
+dueño ve el texto exacto y lo aprueba; AndRho lo publica o lo programa, y
+queda registrado en el ERP (Redes sociales). Marketplace no tiene API para
+vendedores comunes: AndRho deja el anuncio listo y una persona lo publica con
+copiar y pegar. Diseño mixto: el dueño decide desde el panel y el personal
+trabaja el resultado en el ERP (reservas, tarjetas de envío, anuncios por
+publicar). Nunca se publica ni se envía nada sin la aprobación del dueño.
+
 ### El WhatsApp de la tienda (desde Plataforma)
 
 Cada tienda conecta su número con el inicio de sesión de Meta: uno nuevo, o

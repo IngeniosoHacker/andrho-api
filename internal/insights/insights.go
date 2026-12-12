@@ -63,6 +63,10 @@ type Sources struct {
 	Stats   *rstats.Client
 	// BusinessType (internal/business) decides what Inicio leads with.
 	BusinessType string
+	// Facebook e Instagram: the selected Page's recent posts, and whether
+	// a Page (and an Instagram account linked to it) is connected.
+	Posts          []SocialPost
+	HasPage, HasIG bool
 }
 
 type analysis struct {
@@ -106,6 +110,8 @@ func Run(ctx context.Context, src Sources, client *ai.Client, accountID, section
 		branches(ctx, src, &a)
 	case "envivo":
 		liveSales(ctx, src, &a)
+	case "facebook":
+		facebook(ctx, src, &a)
 	case "inicio", "resumen":
 		// The whole business at a glance: the headline of each area.
 		for _, f := range headlineParts(src.BusinessType) {
@@ -146,6 +152,7 @@ func Run(ctx context.Context, src Sources, client *ai.Client, accountID, section
 			}
 		}
 	}
+	withCaption(res.Proposals)
 	return res
 }
 
@@ -189,6 +196,8 @@ func noDataSummary(section string) string {
 		return "Cuando conectes tus redes, aquí verás qué publicaciones atraen clientes."
 	case "inventario", "clientes", "prospectos", "sucursales":
 		return "Conecta tu ERP y AndRho empezará a leer esta sección por ti."
+	case "facebook":
+		return "Conecta tu página de Facebook y tu ERP: AndRho te dirá qué publicar, cuándo y qué agregar a tu catálogo."
 	case "envivo":
 		return "Después de tu primer live, aquí verás cuánto vendiste, qué no se vendió y a qué hora te va mejor."
 	}

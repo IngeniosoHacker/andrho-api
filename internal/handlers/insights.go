@@ -52,6 +52,9 @@ func (h *Handler) RunInsights(c *gin.Context) {
 	if cl, err := h.odooFor(ctx, claims.AccountID); err == nil {
 		src.Odoo = cl
 	}
+	if section == "facebook" {
+		h.socialSources(ctx, claims.AccountID, &src)
+	}
 	actx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	res := insights.Run(actx, src, h.AI, claims.AccountID, section)

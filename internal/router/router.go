@@ -226,6 +226,9 @@ func New(h *handlers.Handler) *gin.Engine {
 	// with the app secret).
 	r.GET("/meta/callback", h.MetaCallback)
 	r.GET("/meta/webhook", h.MetaWebhookVerify)
+	// Product images for Instagram and the Meta catalog, by signed link
+	// (handlers/social.go): Meta downloads them; the ERP isn't public.
+	r.GET("/public/media/:token", h.PublicMedia)
 	r.POST("/meta/webhook", h.MetaWebhook)
 
 	// AndRho's own team (staff table): admins see AndRho's metrics,

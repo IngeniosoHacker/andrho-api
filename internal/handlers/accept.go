@@ -53,6 +53,8 @@ func sectionSkillOf(section string) string {
 		return "social"
 	case "inventario", "clientes", "prospectos", "sucursales":
 		return "erp"
+	case "facebook":
+		return "social"
 	}
 	return "general"
 }
@@ -60,6 +62,11 @@ func sectionSkillOf(section string) string {
 // acceptSuggestion starts the work for s and returns what the panel shows.
 func (h *Handler) acceptSuggestion(ctx context.Context, accountID string, s db.Suggestion) (*db.SuggestionAssignment, error) {
 	act := suggestionAction(s)
+	if socialActions[act.Type] {
+		// Facebook e Instagram: AndRho does it itself (social.go).
+		go h.runSocialAction(accountID, s, act)
+		return &db.SuggestionAssignment{Kind: "andrho", Status: "en_proceso"}, nil
+	}
 	if act.Type == "erp_install" {
 		mods := []string{}
 		for _, m := range act.Modules {

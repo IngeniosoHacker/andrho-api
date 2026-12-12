@@ -232,6 +232,13 @@ func (h *Handler) MetaCallback(c *gin.Context) {
 		c.Redirect(http.StatusFound, h.liveBack("error"))
 		return
 	}
+	// The user token is what manages the catalog (social.go); sealed, like
+	// the Page tokens.
+	if sealedUser, err := h.Secrets.Seal(userToken); err == nil {
+		if err := db.SaveMetaUserToken(ctx, h.Accounts, accountID, sealedUser, userID); err != nil {
+			log.Printf("meta: save user token for %s: %v", accountID, err)
+		}
+	}
 	pages, err := h.Meta.Pages(ctx, userToken)
 	if err != nil || len(pages) == 0 {
 		log.Printf("meta: pages for %s: %v (%d)", accountID, err, len(pages))

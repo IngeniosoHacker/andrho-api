@@ -473,6 +473,86 @@ WhatsApp and then on by default, or in the test mode off by default;
 End-to-end test (real Postgres and Odoo, fake Graph API):
 `LIVE_IT_PG=… LIVE_IT_ODOO=… LIVE_IT_ODOO_DB=… go test -tags integration -run TestLiveEndToEnd ./internal/handlers/`.
 
+### Facebook e Instagram: the `facebook` insights section, `GET /public/media/:token`
+
+AndRho as "run your business on Facebook and Instagram from your ERP". The
+ERP is the source of truth (products, stock, prices); Meta is the channel.
+Everything goes through suggestions: AndRho detects (rules in Go,
+`internal/insights/facebook.go`; Claude only words them), the owner
+accepts in the panel (the suggestion shows the exact text that will be
+published), AndRho executes (`internal/handlers/social.go`), and the ERP's
+`andrho_social` module records what was published, where and when.
+
+| Rule | Detects | Action on accept (`insights.Action.Type`) |
+|---|---|---|
+| Slow stock | ≥ 5 units and < 10 % sold in 30 days | `meta_post`: one post (one photo or a gallery of up to 10) on the Page and on Instagram, with the caption built from the ERP; scheduled at the Page's best slot when there is one |
+| New products | created in the last 14 days, not in the catalog | `meta_catalog_sync`: upsert into the business's Meta catalog (created the first time in the Page's business portfolio) |
+| Best slot | among the last 60 posts (≥ 8), the weekday + hour + format with ≥ 30 % more reactions + comments + shares | a `social` Creator task: "Repite el formato con varias fotos el jueves a las 7 pm" |
+| Marketplace | 1–4 units, ≥ Q100, no sales in 30 days | `marketplace_draft`: a listing per product in the ERP (Redes sociales → Marketplace) for a person to copy into Marketplace and mark published. **There is no Marketplace API for regular sellers: no scraping, no scripted browser.** |
+
+Products AndRho posted or listed in the last 14 days aren't suggested again.
+
+- The first accepted action installs `andrho_social` in the ERP. Failures
+  move the suggestion back to `sugerida` with the reason in `report`.
+- Page posts: `meta.PagePost` (scheduled by Meta itself: 10 min to 30 days
+  ahead). Instagram can't schedule through the API: the post waits in
+  `meta_scheduled_posts` and `SocialLoop` (every minute) publishes it.
+- Instagram and the catalog download the images themselves and the ERP
+  isn't public: `GET /public/media/:token` serves a product's image from a
+  signed link (HMAC with a key derived from `JWT_SECRET`, account + product +
+  expiry: 2 h for Instagram, 400 days for the catalog, renewed on each sync).
+  Needs `API_PUBLIC_URL`.
+- The catalog needs the business's **user** token (a Page token can't
+  manage catalogs): `GET /meta/callback` now also stores it sealed in
+  `meta_accounts`, with the business and catalog ids.
+- The best-slot rule reads reaction, comment and share counts
+  (`pages_read_engagement`), not Page Insights metrics, which Meta keeps
+  removing (`impressions`, `page_fans` in Nov 2025; reach in v26 / Jun 2026).
+- The live sales stay as they are, one of the Facebook modules, sharing the
+  same Meta connection (`meta_pages`) and the same `meta.Scopes`.
+
+**Mixed design** (live sales and every Facebook module): the owner decides
+and approves in AndRho's panel (on the phone); the staff works the result
+in the ERP with normal list, kanban and form views; andrho-api is the
+engine (Meta webhooks, tokens, Messenger, Claude, the rules). The ERP never
+stores Meta tokens nor talks to Meta. Live sales: the panel connects the
+Page, organizes the sale, starts and ends the live, follows comments and
+reservations in real time, publishes what didn't sell and shows the
+summary; the ERP has the lives as records, **Reservas**, the shipping cards
+(Esperando datos → Por preparar → Lista → Enviada → Entregada, printed
+there) and the buyers. The panel only shows the cards' state.
+
+### Meta: auditoría de permisos (App Review)
+
+Audited Dec 2026 against Meta's docs. Every permission needs **Advanced
+Access** through App Review (AndRho uses Pages it doesn't own), Business
+Verification, and one successful call with each permission in the 30 days
+before submitting. Each permission is one more screencast: the set is kept
+minimal.
+
+| Función | API | Permiso | App Review | Guatemala | Decisión |
+|---|---|---|---|---|---|
+| Publicar en la página (texto, foto, galería) | `/{page}/photos` sin publicar + `/{page}/feed` con `attached_media` | `pages_manage_posts` (+ `pages_read_engagement`, `pages_show_list`) | Ya en la del live | Sí | ✅ Ronda 1 |
+| Programar en la página | `/{page}/feed` con `published=false`, `scheduled_publish_time`, `unpublished_content_type=SCHEDULED` | los mismos | Ya en la del live | Sí | ✅ Ronda 1 (10 min a 30 días) |
+| Publicar en Instagram (foto, carrusel ≤ 10) | `/{ig-user}/media` + `media_publish` | `instagram_basic` + `instagram_content_publish` | Sí (2 nuevos) | Sí (cuenta profesional ligada a la página) | ✅ Ronda 1 (100 publicaciones / 24 h; sin programación por API) |
+| Comentarios de Instagram | `/{ig-media}/comments` + webhooks | `instagram_manage_comments` | Sí | Sí | ⏸ Ronda 2 |
+| Messenger como bandeja + CRM | Send API + webhooks (ya existen) | `pages_messaging` (+ `pages_manage_metadata`) | Ya en la del live | Sí | ✅ Ronda 1 (ventana de 24 h) |
+| Instagram Direct como bandeja | Instagram Messaging API | `instagram_manage_messages` | Sí | Sí | ⏸ Ronda 2 |
+| Responder después de 24 h (hasta 7 días) | etiqueta `HUMAN_AGENT` | función Human Agent | Sí, aparte | Sí | ⏸ Si se pide |
+| Catálogo desde Odoo | `/{catalog}/items_batch` (vertical commerce) | `catalog_management` (+ `business_management`) | Sí (nuevo) | La API sí | ✅ Ronda 1 |
+| Uso del catálogo | — | — | — | Tienda y etiquetas de productos **sin confirmar** en GT; el pago ya no es dentro de la app desde sept. 2025 | Anuncios de catálogo y catálogo de WhatsApp; Tienda y etiquetas de productos solo después de confirmarlo en Commerce Manager |
+| Facebook Marketplace | **No hay API pública**: solo programas de socios aprobados | — | Programa de socios | No para vendedores comunes | ✅ Flujo asistido (borrador en Odoo, copiar y publicar a mano); nunca scraping ni automatizar el navegador |
+| Métricas de la página | Page Insights | `read_insights` | Sí | Sí | ⏸ Por ahora no: la regla de horario usa reacciones, comentarios y compartidos (`pages_read_engagement`) |
+| Métricas de Instagram | `/{ig-media}/insights` | `instagram_manage_insights` | Sí | Sí | ⏸ Ronda 2 |
+
+`meta.Scopes`, round 1: `pages_show_list`, `pages_read_engagement`,
+`pages_read_user_content`, `pages_manage_engagement`,
+`pages_manage_metadata`, `pages_messaging`, `pages_manage_posts`,
+`business_management`, `instagram_basic`, `instagram_content_publish`,
+`catalog_management`. To check before submitting: whether
+`pages_manage_engagement` is needed besides `pages_messaging` for the
+private replies (one screencast less).
+
 ### The store's own WhatsApp: `/whatsapp/business` (Embedded Signup)
 
 Everything that goes to a buyer (live sales, confirmations, CRM, notices)

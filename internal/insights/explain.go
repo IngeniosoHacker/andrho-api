@@ -1,6 +1,9 @@
 package insights
 
-import "strconv"
+import (
+	"strconv"
+	"time"
+)
 
 // What the "¿Por qué?" view shows for a suggestion, and what accepting it
 // does. The statistics stay in Proposal.Evidence (for AndRho's team and the
@@ -44,10 +47,21 @@ type ExplainPoint struct {
 //	creator      a task for AndRho's Creators, assigned by internal/matching
 //	             (Skill says which kind of work: web, social, erp, contenido)
 //	erp_install  AndRho installs Odoo modules in the account's ERP itself
+//	meta_post          AndRho posts ProductIDs with Caption on Channels
+//	                   (facebook, instagram), now or at ScheduleAt
+//	meta_catalog_sync  AndRho adds ProductIDs to the Meta catalog
+//	marketplace_draft  AndRho prepares Marketplace listings in the ERP for
+//	                   a person to publish (there's no API for it)
+//
+// Every Meta action is logged in the ERP (andrho_social).
 type Action struct {
-	Type    string   `json:"type"`
-	Skill   string   `json:"skill,omitempty"`
-	Modules []string `json:"modules,omitempty"`
+	Type       string     `json:"type"`
+	Skill      string     `json:"skill,omitempty"`
+	Modules    []string   `json:"modules,omitempty"`
+	ProductIDs []int      `json:"product_ids,omitempty"`
+	Channels   []string   `json:"channels,omitempty"`
+	Caption    string     `json:"caption,omitempty"`
+	ScheduleAt *time.Time `json:"schedule_at,omitempty"`
 	// Label is what the accept button says ("Activar CRM", "Asignar a un Creator").
 	Label string `json:"label,omitempty"`
 }
@@ -65,6 +79,8 @@ func sectionSkill(section string) string {
 		return "social"
 	case "inventario", "clientes", "prospectos", "sucursales":
 		return "erp"
+	case "facebook":
+		return "social"
 	}
 	return "general"
 }

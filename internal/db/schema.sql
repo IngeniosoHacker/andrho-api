@@ -727,3 +727,35 @@ BEGIN
 END $$;
 -- The store number an order code belongs to: the code only works there.
 ALTER TABLE live_link_codes ADD COLUMN IF NOT EXISTS business_phone_id TEXT NOT NULL DEFAULT '';
+
+-- Facebook e Instagram (beyond the live sales). The ERP keeps what was
+-- published, where and when (andrho_social); here only what andrho-api
+-- needs to talk to Meta.
+-- meta_accounts: the business's Meta login (the long-lived user token,
+-- sealed, for the catalog, which a Page token can't manage) and its
+-- catalog. One per account.
+CREATE TABLE IF NOT EXISTS meta_accounts (
+  account_id   UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  user_token   BYTEA NOT NULL,
+  business_id  TEXT NOT NULL DEFAULT '',
+  catalog_id   TEXT NOT NULL DEFAULT '',
+  connected_by UUID,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Instagram can't schedule through the API: approved posts for later wait
+-- here and AndRho publishes them when due (SocialLoop). odoo_post_id is
+-- the andrho.social.post that records it in the ERP.
+CREATE TABLE IF NOT EXISTS meta_scheduled_posts (
+  id            BIGSERIAL PRIMARY KEY,
+  account_id    UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  page_id       TEXT NOT NULL,
+  ig_user_id    TEXT NOT NULL,
+  caption       TEXT NOT NULL,
+  product_ids   INTEGER[] NOT NULL,
+  publish_at    TIMESTAMPTZ NOT NULL,
+  odoo_post_id  INTEGER NOT NULL DEFAULT 0,
+  status        TEXT NOT NULL DEFAULT 'pending', -- pending | publishing | published | failed
+  error         TEXT NOT NULL DEFAULT '',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_meta_scheduled_due ON meta_scheduled_posts (publish_at) WHERE status = 'pending';
