@@ -236,6 +236,20 @@ func New(h *handlers.Handler) *gin.Engine {
 		socialGroup.POST("/marketplace/:id/published", middleware.RequireRole("editor"), h.SocialMarketplacePublished)
 	}
 
+	// "Conectar Meta" (meta_connect.go): the connection's state, and the
+	// single-use link the owner opens on the phone.
+	metaGroup := r.Group("/meta")
+	metaGroup.Use(requireAuth)
+	{
+		metaGroup.GET("/connection", h.MetaConnection)
+		metaGroup.POST("/links", middleware.RequireRole("admin"), h.CreateMetaLink)
+		metaGroup.DELETE("/links", middleware.RequireRole("admin"), h.RevokeMetaLinks)
+	}
+	r.GET("/public/meta/link", h.PublicMetaLink)
+	r.POST("/public/meta/link/start", h.PublicMetaLinkStart)
+	r.GET("/public/meta/link/pages", h.PublicMetaLinkPages)
+	r.POST("/public/meta/link/pages", h.PublicMetaLinkSelect)
+
 	// Meta (public): Facebook Login's return and the Page webhook (signed
 	// with the app secret).
 	r.GET("/meta/callback", h.MetaCallback)

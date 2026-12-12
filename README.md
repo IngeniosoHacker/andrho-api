@@ -540,6 +540,43 @@ summary; the ERP has the lives as records, **Reservas**, the shipping cards
 (Esperando datos → Por preparar → Lista → Enviada → Entregada, printed
 there) and the buyers. The panel only shows the cards' state.
 
+### Conectar Meta: `/meta/connection`, `/meta/links` and `/public/meta/link*`
+
+One connection for the whole Facebook side (live sales and Facebook e
+Instagram): Facebook Login, and with `META_LOGIN_CONFIG_ID` Facebook Login
+for Business, which asks for the Page, Instagram and the catalog in one
+screen (the configuration in Meta's dashboard must list `meta.Scopes`).
+It can be done from the panel or from a link (`meta_connect.go`):
+
+- `POST /meta/links` (admin, Social capability): `{via: copy|whatsapp|email|signup}` →
+  `{url, expires_at, whatsapp_url, mailto}`. The link is
+  `<site>/conectar/meta/?t=<32 random bytes>` (the site's origin comes from
+  `DASHBOARD_URL`), valid **72 h**, **single use**, tied to the account;
+  only its SHA-256 is stored (`meta_connect_links`) and creating one revokes
+  the account's unused ones. `DELETE /meta/links` revokes them.
+- The page (`andrho-tracker-dashboard/web/conectar/meta/`, `noindex`) reads
+  `GET /public/meta/link?t=` (company, status, each permission in plain
+  words) and `POST /public/meta/link/start {t}` gives the login URL; the
+  OAuth `state` names the link. `GET /meta/callback` **consumes it**
+  atomically (only once, only for its account, only while valid; a login
+  cancelled at Facebook doesn't use it), stores the user and Page tokens
+  sealed, and goes back to the page with `?r=ok&s=<select>`: for one hour
+  `GET|POST /public/meta/link/pages` lists and selects the Page of that
+  account only.
+- `GET /meta/connection`: connected, the Pages, the permissions missing
+  (`/me/permissions` against `meta.Scopes`), the login's state (`ok`,
+  `expiring` within 14 days, `expired`, from `/debug_token`: the user token
+  and the 90-day data access), whether to reconnect, and the last link.
+- Events: `meta_link_created`, `meta_link_opened`, `meta_link_used`,
+  `meta_link_revoked`, `meta_connected`, `meta_page_selected`.
+- The signup ends with an optional "Conecta tu Facebook" (a link with
+  `via: signup`), which can be skipped.
+- Next: WhatsApp's Embedded Signup joins as one more product of the same
+  link (`meta_connect_links.products`).
+
+No new variables (`META_LOGIN_CONFIG_ID`, `DASHBOARD_URL`, `API_PUBLIC_URL`
+already exist). Migration: `meta_connect_links` (schema.sql).
+
 ### Meta: auditoría de permisos (App Review)
 
 Audited Dec 2026 against Meta's docs. Every permission needs **Advanced

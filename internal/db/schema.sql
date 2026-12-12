@@ -759,3 +759,23 @@ CREATE TABLE IF NOT EXISTS meta_scheduled_posts (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_meta_scheduled_due ON meta_scheduled_posts (publish_at) WHERE status = 'pending';
+
+-- "Conectar Meta" by link (Phase 3): the panel makes a signed, single-use
+-- link tied to the account, valid 72 h, that the owner opens on their
+-- phone or AndRho's staff sends by WhatsApp or email during onboarding.
+-- Only a hash of the token is stored. products: what the link connects
+-- (facebook, instagram, catalog; whatsapp next, with Embedded Signup).
+CREATE TABLE IF NOT EXISTS meta_connect_links (
+  id          UUID PRIMARY KEY,
+  account_id  UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  token_hash  BYTEA NOT NULL UNIQUE,
+  products    TEXT[] NOT NULL DEFAULT ARRAY['facebook', 'instagram', 'catalog'],
+  via         TEXT NOT NULL DEFAULT 'copy', -- copy | whatsapp | email | signup
+  created_by  UUID,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  opened_at   TIMESTAMPTZ,
+  used_at     TIMESTAMPTZ,
+  revoked_at  TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_meta_connect_links_account ON meta_connect_links (account_id);
