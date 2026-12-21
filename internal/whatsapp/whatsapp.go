@@ -181,6 +181,34 @@ func (c *Client) SendButtons(ctx context.Context, to, text string, buttons []But
 	}})
 }
 
+// Row is an option of a list: ID is what comes back.
+type Row struct {
+	ID, Title, Description string
+}
+
+// SendList sends text with a list of up to 10 options that opens with
+// button (inside the window).
+func (c *Client) SendList(ctx context.Context, to, text, button string, rows []Row) (string, error) {
+	if len(rows) == 0 {
+		return c.SendText(ctx, to, text)
+	}
+	if len(rows) > 10 {
+		rows = rows[:10]
+	}
+	rs := make([]map[string]string, 0, len(rows))
+	for _, r := range rows {
+		row := map[string]string{"id": clip(r.ID, 200), "title": clip(r.Title, 24)}
+		if r.Description != "" {
+			row["description"] = clip(r.Description, 72)
+		}
+		rs = append(rs, row)
+	}
+	return c.send(ctx, to, map[string]any{"type": "interactive", "interactive": map[string]any{
+		"type": "list", "body": map[string]string{"text": clip(text, 1024)},
+		"action": map[string]any{"button": clip(button, 20), "sections": []map[string]any{{"title": "Opciones", "rows": rs}}},
+	}})
+}
+
 // SendTemplate sends an approved template (the only thing allowed outside
 // the window); params fill the body's {{1}}, {{2}}…
 func (c *Client) SendTemplate(ctx context.Context, to, name, lang string, params []string) (string, error) {

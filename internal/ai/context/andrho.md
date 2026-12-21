@@ -100,6 +100,16 @@ contraseña, WhatsApp). Al crear la cuenta se aprovisiona lo que haga falta.
 - En camino: redes sociales, inventario, clientes, prospectos, sucursales e
   histórico de operaciones.
 
+### Pedidos por WhatsApp (desde Plataforma)
+
+- La tienda crea una venta con productos de su ERP y sus opciones (tamaño,
+  extras) y pone su enlace en una publicación de Facebook, Instagram o TikTok.
+- El comprador completa el pedido en el WhatsApp de la tienda tocando
+  opciones; al confirmar se crea la venta en el ERP.
+- AndRho no cobra: la venta dice cómo pagar. Necesita que la tienda conecte
+  su propio WhatsApp.
+- TikTok no deja leer los comentarios de un live: ahí se vende con el enlace.
+
 ### Venta en vivo y su CRM (desde Plataforma)
 
 Lives de Facebook (Instagram todavía no): el primer comentario con el nombre

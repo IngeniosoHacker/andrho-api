@@ -673,6 +673,36 @@ Test (real Postgres, fake Graph API): `WA_IT_PG=… go test -run WhatsApp ./inte
 (business verification, App Review, advanced access); in development mode it
 works with accounts that have a role in the app (up to 10 sign-ups a week).
 
+### Orders by WhatsApp: `/orders/*` (Plataforma and up)
+
+A **sale** is a menu of ERP products with their options (size, extras…); its
+wa.me link goes in a Facebook, Instagram or TikTok post, and the buyer
+completes the order in the store's own number by tapping buttons and lists.
+Needs the store's number connected (`/whatsapp/business`).
+
+- `internal/waorder`: the conversation, pure (`Start`, `Step`). Every
+  question has a version, so taps on old messages and repeated webhooks
+  change nothing; after two messages it doesn't understand it goes quiet and
+  the chat is the store's (`seguir` and `cancelar` always work).
+- `GET /orders/products`, `GET|POST /orders/sales`, `PUT /orders/sales/:id`,
+  `PUT /orders/sales/:id/active`. A sale has one link per place
+  (`facebook`, `instagram`, `tiktok`, `directo`): the order keeps its source.
+- `POST /orders/sales/:id/publish {caption}`: posts that text on the Page
+  with the products' photos and the link; counts against `social_posts`.
+- `GET /orders`, `PUT /orders/:id/status` (tells the buyer: free text inside
+  24 h, the `andrho_aviso_pedido` template after; cancelling also cancels in
+  the ERP), `POST /orders/:id/message` (inside 24 h only).
+- Confirmed, the order becomes a confirmed `sale.order` (its code in
+  `client_order_ref`, so it's never created twice). `sale_management` is
+  installed the first time. The total is what the buyer agreed to: taxes on
+  top are taken out of the lines. `WAOrderLoop` retries what the ERP missed.
+- AndRho doesn't charge: `payment_info` says how to pay. Orders never
+  confirmed are deleted after 30 days.
+- Prices are the sale's: changing them in the ERP doesn't change the sale.
+  Stock isn't checked in the chat.
+
+Test: `WA_IT_PG=… WO_IT_ODOO=… WO_IT_ODOO_DB=… go test -run WAOrder ./internal/handlers/`.
+
 ### AndRho's WhatsApp: `/account/me/whatsapp` and `POST /meta/webhook`
 
 AndRho's own number (`internal/whatsapp`), behind `WHATSAPP_ENABLED`: only

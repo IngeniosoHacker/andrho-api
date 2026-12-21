@@ -81,6 +81,7 @@ func main() {
 	// unanswered confirmations pass to the next commenter.
 	go h.LiveLoop(ctx)
 	go h.SocialLoop(ctx)
+	go h.WAOrderLoop(ctx)
 	// Each store's own WhatsApp: name, quality, payment and templates
 	// (only with WHATSAPP_EMBEDDED_SIGNUP_ENABLED).
 	go h.WhatsAppCheckLoop(ctx)

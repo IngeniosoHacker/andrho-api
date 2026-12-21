@@ -101,6 +101,11 @@ func (n *Notifier) pushAccount(ctx context.Context, accountID string, msg Messag
 	return sent
 }
 
+// NewOrder tells the account's people an order arrived by WhatsApp.
+func (n *Notifier) NewOrder(ctx context.Context, accountID, code, what string) {
+	n.pushAccount(ctx, accountID, Message{Title: "Nuevo pedido por WhatsApp", Body: code + ": " + what, URL: "/dashboard/#/facebook/pedidos", Tag: "order-" + code})
+}
+
 // ERPReady tells the account its ERP is ready: a push to every browser that
 // asked, and an email to the owner.
 func (n *Notifier) ERPReady(ctx context.Context, accountID, company, ownerEmail, ownerName string) {

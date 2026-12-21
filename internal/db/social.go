@@ -134,9 +134,10 @@ func FinishScheduledPost(ctx context.Context, pool *pgxpool.Pool, id int64, stat
 func CountSocialPostsThisMonth(ctx context.Context, pool *pgxpool.Pool, accountID, except string) (int, error) {
 	var n int
 	err := pool.QueryRow(ctx,
-		`SELECT COUNT(*) FROM suggestions
+		`SELECT (SELECT COUNT(*) FROM suggestions
 		 WHERE account_id = $1 AND action->>'type' = 'meta_post' AND id::text <> $2
-		   AND status IN ('aceptada_en_proceso', 'terminada') AND updated_at >= date_trunc('month', now())`, accountID, except).Scan(&n)
+		   AND status IN ('aceptada_en_proceso', 'terminada') AND updated_at >= date_trunc('month', now()))
+		 + (SELECT COUNT(*) FROM wa_sale_posts WHERE account_id = $1 AND created_at >= date_trunc('month', now()))`, accountID, except).Scan(&n)
 	return n, err
 }
 
