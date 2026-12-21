@@ -801,3 +801,56 @@ CREATE TABLE IF NOT EXISTS meta_data_deletions (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   completed_at  TIMESTAMPTZ
 );
+
+-- Orders by WhatsApp (internal/waorder, handlers/orders.go). A sale is a
+-- menu of customizable products from the ERP; its code goes in the link of
+-- a post ("venta 7F3K2-F"). An order keeps the menu as it was when the
+-- buyer opened it, so prices never change halfway.
+CREATE TABLE IF NOT EXISTS wa_sales (
+  id         UUID PRIMARY KEY,
+  account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  code       TEXT NOT NULL UNIQUE,
+  menu       JSONB NOT NULL,
+  active     BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_wa_sales_account ON wa_sales (account_id);
+-- status: abierto (the buyer is choosing) | confirmado | preparando |
+-- en_camino | listo | entregado | cancelado | abandonado.
+-- erp_order_id is 0 until the ERP has it; WAOrderLoop retries.
+CREATE TABLE IF NOT EXISTS wa_orders (
+  id                UUID PRIMARY KEY,
+  account_id        UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  sale_id           UUID NOT NULL REFERENCES wa_sales(id) ON DELETE CASCADE,
+  code              TEXT NOT NULL UNIQUE,
+  business_phone_id TEXT NOT NULL,
+  phone             TEXT NOT NULL,
+  buyer_name        TEXT NOT NULL DEFAULT '',
+  source            TEXT NOT NULL DEFAULT 'directo',
+  status            TEXT NOT NULL DEFAULT 'abierto',
+  menu              JSONB NOT NULL,
+  state             JSONB NOT NULL,
+  total             NUMERIC(12,2) NOT NULL DEFAULT 0,
+  erp_order_id      INTEGER NOT NULL DEFAULT 0,
+  erp_order_name    TEXT NOT NULL DEFAULT '',
+  erp_total         NUMERIC(12,2) NOT NULL DEFAULT 0,
+  erp_error         TEXT NOT NULL DEFAULT '',
+  erp_tries         INTEGER NOT NULL DEFAULT 0,
+  erp_try_at        TIMESTAMPTZ,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  confirmed_at      TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wa_orders_open ON wa_orders (business_phone_id, phone) WHERE status = 'abierto';
+CREATE INDEX IF NOT EXISTS idx_wa_orders_account ON wa_orders (account_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_wa_orders_erp ON wa_orders (erp_try_at) WHERE erp_order_id = 0 AND confirmed_at IS NOT NULL;
+-- A sale published on the Page counts against the plan's posts.
+CREATE TABLE IF NOT EXISTS wa_sale_posts (
+  id         UUID PRIMARY KEY,
+  account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  sale_id    UUID NOT NULL REFERENCES wa_sales(id) ON DELETE CASCADE,
+  post_id    TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_wa_sale_posts_account ON wa_sale_posts (account_id, created_at);

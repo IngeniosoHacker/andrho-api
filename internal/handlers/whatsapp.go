@@ -41,7 +41,9 @@ func (h *Handler) waRoutes() []waRoute {
 	routes := []waRoute{h.waLinkUser}
 	if h.Cfg.LiveWhatsAppTest {
 		test := waLine{wa: h.WA, biz: waControl}
-		routes = append(routes, func(ctx context.Context, m whatsapp.Message) bool { return h.waLive(ctx, test, m) })
+		routes = append(routes, func(ctx context.Context, m whatsapp.Message) bool {
+			return h.waOrder(ctx, test, m) || h.waLive(ctx, test, m) || h.waOrderText(ctx, test, m)
+		})
 	}
 	return append(routes, h.waWorkforce, h.waKnownUser)
 }
@@ -103,7 +105,7 @@ func (h *Handler) waControlMessages(ctx context.Context, msgs []whatsapp.Message
 }
 
 // waStoreMessages: a store's own number. AndRho answers only what's about
-// a live sale; anything else is the store's own conversation (on its phone
+// a live sale or an order (orders.go); anything else is the store's own conversation (on its phone
 // with Coexistence) and gets no answer from AndRho.
 func (h *Handler) waStoreMessages(ctx context.Context, l waLine, msgs []whatsapp.Message) {
 	for _, m := range msgs {
@@ -113,7 +115,7 @@ func (h *Handler) waStoreMessages(ctx context.Context, l waLine, msgs []whatsapp
 		if err := db.TouchWAInbound(ctx, h.Accounts, l.biz, m.From, m.At); err != nil {
 			log.Printf("whatsapp: inbound %s on %s: %v", maskPhone(m.From), l.biz, err)
 		}
-		if h.waLive(ctx, l, m) {
+		if h.waOrder(ctx, l, m) || h.waLive(ctx, l, m) || h.waOrderText(ctx, l, m) {
 			_ = l.wa.MarkRead(ctx, m.ID)
 		}
 	}

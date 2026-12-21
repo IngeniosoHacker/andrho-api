@@ -34,6 +34,7 @@ type esGraph struct {
 	calls []string                    // "METHOD /path"
 	sent  map[string][]map[string]any // phone number id -> /messages bodies
 	pins  []string
+	feeds []map[string]any // posts on a Page
 	coex  bool
 }
 
@@ -65,6 +66,9 @@ func (g *esGraph) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"data":[]}`))
 	case path == "/WABA1/message_templates":
 		w.Write([]byte(`{"id":"T","status":"PENDING","category":"UTILITY"}`))
+	case strings.HasSuffix(path, "/feed"):
+		g.feeds = append(g.feeds, body)
+		w.Write([]byte(`{"id":"PAGE_POST1"}`))
 	case strings.HasSuffix(path, "/messages"):
 		pn := strings.TrimSuffix(strings.TrimPrefix(path, "/"), "/messages")
 		if body["status"] == nil {

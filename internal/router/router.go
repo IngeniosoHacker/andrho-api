@@ -236,6 +236,23 @@ func New(h *handlers.Handler) *gin.Engine {
 		socialGroup.POST("/marketplace/:id/published", middleware.RequireRole("editor"), h.SocialMarketplacePublished)
 	}
 
+	// Orders by WhatsApp (orders.go): sales whose link goes in a post, and
+	// the orders buyers complete in the chat. Plan-gated inside (OwnNumber,
+	// Plataforma and up).
+	ordersGroup := r.Group("/orders")
+	ordersGroup.Use(requireAuth)
+	{
+		ordersGroup.GET("", h.ListWAOrders)
+		ordersGroup.GET("/products", h.WAOrderProducts)
+		ordersGroup.GET("/sales", h.ListWASales)
+		ordersGroup.POST("/sales", middleware.RequireRole("editor"), h.CreateWASale)
+		ordersGroup.PUT("/sales/:id", middleware.RequireRole("editor"), h.UpdateWASale)
+		ordersGroup.PUT("/sales/:id/active", middleware.RequireRole("editor"), h.SetWASaleActive)
+		ordersGroup.POST("/sales/:id/publish", middleware.RequireRole("editor"), h.PublishWASale)
+		ordersGroup.PUT("/:id/status", middleware.RequireRole("editor"), h.SetWAOrderStatus)
+		ordersGroup.POST("/:id/message", middleware.RequireRole("editor"), h.SendWAOrderMessage)
+	}
+
 	// "Conectar Meta" (meta_connect.go): the connection's state, and the
 	// single-use link the owner opens on the phone.
 	metaGroup := r.Group("/meta")
