@@ -1,0 +1,372 @@
+package handlers
+
+// Card payments with Recurrente (internal/billing/recurrente.go):
+//
+//   GET  /account/billing           what the account pays and its state
+//   POST /account/billing/checkout  (owner) a checkout for the final amount
+//   POST /account/billing/confirm   (owner) ask Recurrente if it was paid
+//   POST /webhooks/recurrente       Recurrente's events (Svix-signed)
+//
+// We never trust the browser for "paid": confirm and the webhook both read
+// the checkout from Recurrente's API before activating the plan.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	"github.com/IngeniosoHacker/andrho-api/internal/billing"
+	"github.com/IngeniosoHacker/andrho-api/internal/db"
+	"github.com/IngeniosoHacker/andrho-api/internal/plans"
+)
+
+// amountsDue is what the account pays with its discount code: monthly and
+// the one-time website construction, in quetzales.
+func (h *Handler) amountsDue(ctx context.Context, accountID string, p db.AccountPlan) (monthly, setup int, code string) {
+	monthly, setup = p.Total, p.SetupTotal
+	if d, applied := h.accountDiscount(ctx, accountID); applied != nil {
+		monthly, setup, code = applied.MonthlyFinal, applied.SetupFinal, d.Code.Code
+	}
+	return monthly, setup, code
+}
+
+// GetBilling handles GET /account/billing.
+func (h *Handler) GetBilling(c *gin.Context) {
+	claims, ok := currentClaims(c)
+	if !ok {
+		respondError(c, http.StatusUnauthorized, "missing authorization")
+		return
+	}
+	ctx := c.Request.Context()
+	resp := gin.H{
+		"enabled":     h.Recurrente.Enabled(),
+		"sandbox":     h.Recurrente.Enabled() && h.Recurrente.Sandbox(),
+		"test_amount": h.Recurrente.TestAmount,
+	}
+	p, err := db.GetAccountPlan(ctx, h.Accounts, claims.AccountID)
+	if err != nil {
+		resp["status"] = ""
+		c.JSON(http.StatusOK, resp)
+		return
+	}
+	monthly, setup, code := h.amountsDue(ctx, claims.AccountID, p)
+	resp["status"] = p.BillingStatus
+	resp["provider"] = p.PaymentProvider
+	resp["plan"] = p.Plan
+	resp["monthly"] = monthly
+	resp["setup"] = setup
+	resp["code"] = code
+	resp["setup_paid"], _ = db.SetupPaid(ctx, h.Accounts, claims.AccountID)
+	list, _ := db.ListBillingCheckouts(ctx, h.Accounts, claims.AccountID, 10)
+	resp["checkouts"] = list
+	c.JSON(http.StatusOK, resp)
+}
+
+// returnURL is where Recurrente sends people back: the dashboard page that
+// asked (must be an allowed origin), else DASHBOARD_URL.
+func (h *Handler) returnURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err == nil && u.Host != "" && (u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+		origin := u.Scheme + "://" + u.Host
+		if h.Cfg.AllowAllOrigins() {
+			return u.String()
+		}
+		for _, o := range h.Cfg.AllowedOrigins {
+			if strings.TrimRight(o, "/") == origin {
+				return u.String()
+			}
+		}
+	}
+	return h.Cfg.DashboardURL
+}
+
+func withParam(raw, key, value string) string {
+	u, err := url.Parse(raw)
+	if err != nil || raw == "" {
+		return raw
+	}
+	q := u.Query()
+	q.Set(key, value)
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+type checkoutRequest struct {
+	// Kind: plan (the monthly subscription, default) or setup (the
+	// website's construction, once). Recurrente can't mix both.
+	Kind      string `json:"kind"`
+	ReturnURL string `json:"return_url"`
+}
+
+// CreateBillingCheckout handles POST /account/billing/checkout (owner).
+func (h *Handler) CreateBillingCheckout(c *gin.Context) {
+	claims, ok := currentClaims(c)
+	if !ok {
+		respondError(c, http.StatusUnauthorized, "missing authorization")
+		return
+	}
+	if !h.Recurrente.Enabled() {
+		respondError(c, http.StatusServiceUnavailable, "Los pagos con tarjeta todavía no están activos.")
+		return
+	}
+	var req checkoutRequest
+	_ = c.ShouldBindJSON(&req)
+	ctx := c.Request.Context()
+	acc, err := db.GetAccountByID(ctx, h.Accounts, claims.AccountID)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "internal error")
+		return
+	}
+	p, err := db.GetAccountPlan(ctx, h.Accounts, acc.ID)
+	if err != nil {
+		respondError(c, http.StatusConflict, "Tu cuenta no tiene un paquete que cobrar.")
+		return
+	}
+	if p.BillingStatus == "comped" {
+		respondError(c, http.StatusConflict, "Tu cuenta no tiene costo: no hay nada que pagar.")
+		return
+	}
+	monthly, setup, code := h.amountsDue(ctx, acc.ID, p)
+	planName := plans.MustGet(p.Plan).Name
+	test := h.Recurrente.TestAmount > 0
+	var item billing.CheckoutItem
+	switch req.Kind {
+	case "", "plan":
+		req.Kind = "plan"
+		if p.BillingStatus == "active" {
+			respondError(c, http.StatusConflict, "Tu plan ya está pagado.")
+			return
+		}
+		setup = 0
+		item = billing.CheckoutItem{Name: "AndRho " + planName, Amount: monthly, Recurring: true}
+	case "setup":
+		if paid, _ := db.SetupPaid(ctx, h.Accounts, acc.ID); paid {
+			respondError(c, http.StatusConflict, "La construcción de tu sitio ya está pagada.")
+			return
+		}
+		monthly = 0
+		item = billing.CheckoutItem{Name: "Construcción de tu sitio web", Amount: setup}
+	default:
+		respondError(c, http.StatusBadRequest, "kind: plan o setup")
+		return
+	}
+	if item.Amount <= 0 {
+		respondError(c, http.StatusConflict, "No hay nada que cobrar.")
+		return
+	}
+	if test {
+		item.Amount = h.Recurrente.TestAmount
+		item.Name += " (prueba)"
+		if req.Kind == "plan" {
+			monthly = item.Amount
+		} else {
+			setup = item.Amount
+		}
+	}
+	back := h.returnURL(req.ReturnURL)
+	ch, err := h.Recurrente.CreateCheckout(ctx, billing.CheckoutRequest{
+		Items:      []billing.CheckoutItem{item},
+		SuccessURL: withParam(back, "pago", "ok"),
+		CancelURL:  withParam(back, "pago", "cancelado"),
+		Metadata:   map[string]string{"account_id": acc.ID, "site_id": acc.SiteID, "plan": p.Plan, "code": code, "kind": req.Kind},
+	})
+	if err != nil {
+		log.Printf("billing: checkout %s: %v", acc.ID, err)
+		respondError(c, http.StatusBadGateway, "No pudimos abrir el pago. Intenta de nuevo en un momento.")
+		return
+	}
+	row := db.BillingCheckout{ID: ch.ID, AccountID: acc.ID, Kind: req.Kind, Plan: p.Plan, Monthly: monthly, Setup: setup, Code: code, Test: test, LiveMode: ch.LiveMode, Status: "unpaid"}
+	if err := db.CreateBillingCheckout(ctx, h.Accounts, row, claims.Sub); err != nil {
+		respondError(c, http.StatusInternalServerError, "internal error")
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"checkout_id": ch.ID, "checkout_url": ch.CheckoutURL, "kind": req.Kind, "monthly": monthly, "setup": setup, "test": test, "sandbox": !ch.LiveMode})
+}
+
+// confirmCheckout asks Recurrente about a checkout of ours and, if paid,
+// activates the account's plan (once).
+func (h *Handler) confirmCheckout(ctx context.Context, id string) (bool, error) {
+	row, err := db.GetBillingCheckout(ctx, h.Accounts, id)
+	if err != nil {
+		return false, err
+	}
+	if row.Status == "paid" {
+		return true, nil
+	}
+	ch, err := h.Recurrente.GetCheckout(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if !ch.Paid() {
+		return false, nil
+	}
+	if ch.Metadata["account_id"] != "" && ch.Metadata["account_id"] != row.AccountID {
+		return false, fmt.Errorf("billing: checkout %s is for another account", id)
+	}
+	changed, err := db.MarkCheckoutPaid(ctx, h.Accounts, id, ch.LiveMode)
+	if err != nil {
+		return false, err
+	}
+	if changed {
+		desc := fmt.Sprintf("Pago con tarjeta recibido: Q%d al mes", row.Monthly)
+		if row.Kind == "setup" {
+			desc = fmt.Sprintf("Pago con tarjeta recibido: Q%d de la construcción del sitio", row.Setup)
+		}
+		if row.Test {
+			desc += " (prueba)"
+		}
+		_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), row.AccountID, nil, "payment_received", desc)
+	}
+	return true, nil
+}
+
+type confirmRequest struct {
+	CheckoutID string `json:"checkout_id"`
+}
+
+// ConfirmBillingCheckout handles POST /account/billing/confirm (owner).
+func (h *Handler) ConfirmBillingCheckout(c *gin.Context) {
+	claims, ok := currentClaims(c)
+	if !ok {
+		respondError(c, http.StatusUnauthorized, "missing authorization")
+		return
+	}
+	if !h.Recurrente.Enabled() {
+		respondError(c, http.StatusServiceUnavailable, "Los pagos con tarjeta todavía no están activos.")
+		return
+	}
+	var req confirmRequest
+	if err := c.ShouldBindJSON(&req); err != nil || req.CheckoutID == "" {
+		respondError(c, http.StatusBadRequest, "falta checkout_id")
+		return
+	}
+	ctx := c.Request.Context()
+	row, err := db.GetBillingCheckout(ctx, h.Accounts, req.CheckoutID)
+	if err != nil || row.AccountID != claims.AccountID {
+		respondError(c, http.StatusNotFound, "no existe ese pago")
+		return
+	}
+	paid, err := h.confirmCheckout(ctx, req.CheckoutID)
+	if err != nil {
+		log.Printf("billing: confirm %s: %v", req.CheckoutID, err)
+		respondError(c, http.StatusBadGateway, "No pudimos confirmar el pago con Recurrente. Intenta de nuevo en un momento.")
+		return
+	}
+	status := ""
+	if p, err := db.GetAccountPlan(ctx, h.Accounts, claims.AccountID); err == nil {
+		status = p.BillingStatus
+	}
+	c.JSON(http.StatusOK, gin.H{"paid": paid, "billing_status": status})
+}
+
+// findCheckoutID finds our checkout id (ch_…) anywhere in a webhook body.
+func findCheckoutID(v any) string {
+	switch t := v.(type) {
+	case map[string]any:
+		if co, ok := t["checkout"].(map[string]any); ok {
+			if id, ok := co["id"].(string); ok && strings.HasPrefix(id, "ch_") {
+				return id
+			}
+		}
+		for _, x := range t {
+			if id := findCheckoutID(x); id != "" {
+				return id
+			}
+		}
+	case []any:
+		for _, x := range t {
+			if id := findCheckoutID(x); id != "" {
+				return id
+			}
+		}
+	case string:
+		if strings.HasPrefix(t, "ch_") {
+			return t
+		}
+	}
+	return ""
+}
+
+// RecurrenteWebhook handles POST /webhooks/recurrente.
+func (h *Handler) RecurrenteWebhook(c *gin.Context) {
+	secret := strings.TrimSpace(os.Getenv("RECURRENTE_WEBHOOK_SECRET"))
+	if secret == "" || !h.Recurrente.Enabled() {
+		respondError(c, http.StatusServiceUnavailable, "webhook not configured")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "bad body")
+		return
+	}
+	svixID := c.GetHeader("svix-id")
+	if !billing.VerifySvix(secret, svixID, c.GetHeader("svix-timestamp"), c.GetHeader("svix-signature"), body, time.Now()) {
+		respondError(c, http.StatusUnauthorized, "bad signature")
+		return
+	}
+	var ev map[string]any
+	if err := json.Unmarshal(body, &ev); err != nil {
+		respondError(c, http.StatusBadRequest, "bad json")
+		return
+	}
+	evType, _ := ev["event_type"].(string)
+	if evType == "" {
+		evType, _ = ev["type"].(string)
+	}
+	ctx := c.Request.Context()
+	// Handling is idempotent; the delivery is recorded only once handled,
+	// so a failure here is retried by Svix.
+	if seen, err := db.WebhookDeliverySeen(ctx, h.Accounts, svixID); err != nil {
+		respondError(c, http.StatusInternalServerError, "internal error")
+		return
+	} else if seen {
+		c.JSON(http.StatusOK, gin.H{"ok": true, "duplicate": true})
+		return
+	}
+	defer func() {
+		if c.Writer.Status() == http.StatusOK {
+			_ = db.RecordWebhookDelivery(context.WithoutCancel(ctx), h.Accounts, svixID, evType)
+		}
+	}()
+	chID := findCheckoutID(ev)
+	log.Printf("billing: webhook %s %s checkout=%s", svixID, evType, chID)
+	if chID == "" {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+		return
+	}
+	if _, err := db.GetBillingCheckout(ctx, h.Accounts, chID); errors.Is(err, db.ErrNotFound) {
+		c.JSON(http.StatusOK, gin.H{"ok": true}) // not ours (another integration)
+		return
+	}
+	lower := strings.ToLower(evType)
+	switch {
+	case strings.Contains(lower, "fail") || strings.Contains(lower, "past_due") || strings.Contains(lower, "cancel"):
+		// A monthly charge failed or the subscription ended: the plan
+		// stops being active (only plans paid through this checkout).
+		if acc, err := db.SetBillingStatusByRef(ctx, h.Accounts, chID, "failed"); err == nil && acc != "" {
+			_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), acc, nil, "payment_failed", "Recurrente: "+evType)
+		}
+	default:
+		if _, err := h.confirmCheckout(ctx, chID); err != nil {
+			log.Printf("billing: webhook confirm %s: %v", chID, err)
+			respondError(c, http.StatusBadGateway, "confirm failed") // Svix retries
+			return
+		}
+		// A later monthly charge paid: a failed plan comes back.
+		if strings.Contains(lower, "succeed") || strings.Contains(lower, "paid") {
+			_, _ = db.SetBillingStatusByRef(ctx, h.Accounts, chID, "active")
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}

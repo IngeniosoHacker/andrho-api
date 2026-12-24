@@ -36,6 +36,9 @@ type Handler struct {
 	// Payments charges the checkout (internal/billing); a no-op that
 	// approves everything while PAYMENTS_ENABLED=false.
 	Payments billing.PaymentProvider
+	// Recurrente charges the plans by card (payments.go); Enabled() is
+	// false until RECURRENTE_SECRET_KEY is set.
+	Recurrente *billing.Recurrente
 	// Notify tells people when their ERP is ready (email + Web Push).
 	Notify *notify.Notifier
 	// Meta is AndRho's Meta app (venta en vivo); Enabled() is false until
@@ -67,6 +70,7 @@ func New(accounts, tracker *pgxpool.Pool, rdb *redis.Client, cfg *config.Config)
 	}
 	h.Secrets = box
 	h.Payments = billing.FromEnv()
+	h.Recurrente = billing.RecurrenteFromEnv()
 	h.Stats = &rstats.Client{VPS: runner} // R for the Web insights, on the VPS
 	h.Notify = notify.FromEnv(accounts, cfg.DashboardURL)
 	h.Provision = &provision.Provisioner{DB: accounts, VPS: runner, Secrets: box, DBMode: cfg.OdooDBMode, DashboardURL: cfg.DashboardURL,

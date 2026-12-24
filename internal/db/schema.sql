@@ -893,3 +893,33 @@ CREATE TABLE IF NOT EXISTS discount_redemptions (
   redeemed_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_discount_redemptions_code ON discount_redemptions (code);
+
+-- Card payments with Recurrente (internal/billing/recurrente.go): one row
+-- per checkout we created. monthly/setup are what was charged (in
+-- quetzales, discount code applied; test = RECURRENTE_TEST_AMOUNT replaced
+-- the price). status: unpaid | paid. A paid checkout turns the account's
+-- account_plan to 'active' (payment_provider 'recurrente').
+CREATE TABLE IF NOT EXISTS billing_checkouts (
+  id          TEXT PRIMARY KEY, -- Recurrente's ch_…
+  account_id  UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  plan        TEXT NOT NULL,
+  monthly     INTEGER NOT NULL DEFAULT 0,
+  setup       INTEGER NOT NULL DEFAULT 0,
+  code        TEXT NOT NULL DEFAULT '',
+  test        BOOLEAN NOT NULL DEFAULT false,
+  live_mode   BOOLEAN NOT NULL DEFAULT false,
+  status      TEXT NOT NULL DEFAULT 'unpaid',
+  created_by  UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  paid_at     TIMESTAMPTZ
+);
+-- kind: plan (the monthly subscription) | setup (the website's
+-- construction, once). Recurrente can't mix both in one checkout.
+ALTER TABLE billing_checkouts ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'plan';
+CREATE INDEX IF NOT EXISTS idx_billing_checkouts_account ON billing_checkouts (account_id, created_at DESC);
+-- Recurrente webhooks already handled (Svix retries for ~8 hours).
+CREATE TABLE IF NOT EXISTS billing_webhook_events (
+  svix_id     TEXT PRIMARY KEY,
+  event_type  TEXT NOT NULL DEFAULT '',
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
