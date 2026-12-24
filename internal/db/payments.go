@@ -148,3 +148,43 @@ func SetupPaid(ctx context.Context, pool *pgxpool.Pool, accountID string) (bool,
 		`SELECT EXISTS (SELECT 1 FROM billing_checkouts WHERE account_id = $1 AND kind = 'setup' AND status = 'paid')`, accountID).Scan(&paid)
 	return paid, err
 }
+
+// HoldJobsForPayment moves the account's runnable jobs (pendiente) to
+// esperando_pago and returns the account's jobs as they are now.
+func HoldJobsForPayment(ctx context.Context, pool *pgxpool.Pool, accountID string) ([]ProvisioningJob, error) {
+	if _, err := pool.Exec(ctx,
+		`UPDATE provisioning_jobs SET status = 'esperando_pago', detail = 'Empieza en cuanto se confirme tu pago.', updated_at = now()
+		  WHERE account_id = $1 AND status = 'pendiente'`, accountID); err != nil {
+		return nil, fmt.Errorf("db: hold jobs: %w", err)
+	}
+	return ListProvisioningJobs(ctx, pool, accountID)
+}
+
+// ReleaseJobsAfterPayment moves the account's held jobs back to pendiente
+// and returns them (to run). The detail is set again by the job itself.
+func ReleaseJobsAfterPayment(ctx context.Context, pool *pgxpool.Pool, accountID string) ([]ProvisioningJob, error) {
+	return queryJobs(ctx, pool,
+		`UPDATE provisioning_jobs SET status = 'pendiente', detail = 'En cola', updated_at = now()
+		  WHERE account_id = $1 AND status = 'esperando_pago' RETURNING `+jobCols, accountID)
+}
+
+// SetBrandTaskHeld records (or clears) a brand task waiting for payment;
+// it returns whether one was held before.
+func SetBrandTaskHeld(ctx context.Context, pool *pgxpool.Pool, accountID string, held bool) (bool, error) {
+	var was bool
+	err := pool.QueryRow(ctx,
+		`UPDATE account_setup SET brand_task_held = $2 WHERE account_id = $1
+		 RETURNING (SELECT brand_task_held FROM account_setup WHERE account_id = $1)`, accountID, held).Scan(&was)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return was, err
+}
+
+// HasHeldJobs reports jobs waiting for the account's payment.
+func HasHeldJobs(ctx context.Context, pool *pgxpool.Pool, accountID string) (bool, error) {
+	var held bool
+	err := pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM provisioning_jobs WHERE account_id = $1 AND status = 'esperando_pago')`, accountID).Scan(&held)
+	return held, err
+}

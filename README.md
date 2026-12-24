@@ -78,6 +78,7 @@ already owns and migrates its own schema.
 | `RECURRENTE_SECRET_KEY`     | — | Recurrente's secret key (`sk_test_…` sandbox, `sk_live_…` real). Turns on card payments: Configuración → Tu pago (`/account/billing*`, `handlers/payments.go`). |
 | `RECURRENTE_TEST_AMOUNT`    | — | Quetzales. Every checkout charges this instead of the real price (tests). Leave empty in production. |
 | `RECURRENTE_WEBHOOK_SECRET` | — | `whsec_…` from Recurrente's webhook for `POST /webhooks/recurrente` (Svix). Without it the webhook answers 503 and payments are confirmed when the dashboard asks. |
+| `PAY_BEFORE_PREPARE`        | — | `true`: every new account that has to pay keeps its ERP, site, WhatsApp and brand task in `esperando_pago` until its first payment. Without it only signups that send `pay_now` (the new signup) wait. Turn it on once every site shows the payment. |
 | `META_APP_ID`, `META_APP_SECRET` | — | AndRho's Meta app (venta en vivo). Without both, sellers can organize lives and print cards, but can't connect Facebook. |
 | `META_VERIFY_TOKEN`         | — | Any long random string; the same one goes in Meta's Webhooks setup for `/meta/webhook`. |
 | `API_PUBLIC_URL`            | — | This API's public URL (`https://api.andrho.com`). Facebook Login returns to `<API_PUBLIC_URL>/meta/callback`. |

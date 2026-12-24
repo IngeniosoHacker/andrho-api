@@ -27,8 +27,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/IngeniosoHacker/andrho-api/internal/billing"
+	"github.com/IngeniosoHacker/andrho-api/internal/brand"
 	"github.com/IngeniosoHacker/andrho-api/internal/db"
 	"github.com/IngeniosoHacker/andrho-api/internal/plans"
+	"github.com/IngeniosoHacker/andrho-api/internal/provision"
 )
 
 // amountsDue is what the account pays with its discount code: monthly and
@@ -80,6 +82,8 @@ func (h *Handler) GetBilling(c *gin.Context) {
 	resp["setup"] = setup
 	resp["code"] = code
 	resp["setup_paid"], _ = db.SetupPaid(ctx, h.Accounts, claims.AccountID)
+	// held: the account's setup waits for this payment.
+	resp["held"], _ = db.HasHeldJobs(ctx, h.Accounts, claims.AccountID)
 	list, _ := db.ListBillingCheckouts(ctx, h.Accounts, claims.AccountID, 10)
 	resp["checkouts"] = list
 	c.JSON(http.StatusOK, resp)
@@ -250,6 +254,9 @@ func (h *Handler) confirmCheckout(ctx context.Context, id string) (bool, error) 
 			desc += " (prueba)"
 		}
 		_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), row.AccountID, nil, "payment_received", desc)
+		if row.Kind == "plan" {
+			h.releaseAfterPayment(ctx, row.AccountID, "Pago confirmado")
+		}
 	}
 	return true, nil
 }
@@ -392,4 +399,78 @@ func (h *Handler) RecurrenteWebhook(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+// mustPayFirst: with card payments on, an account still to pay gets
+// nothing costly prepared until its first payment (pay before we prepare).
+// Without RECURRENTE_SECRET_KEY nothing is held (accounts would wait
+// forever).
+func (h *Handler) mustPayFirst(billingStatus string, monthlyDue int) bool {
+	return h.Recurrente.Enabled() && billingStatus == "pending_payment" && monthlyDue > 0
+}
+
+// payBeforePrepare: PAY_BEFORE_PREPARE=true holds every new account until
+// it pays, not only those whose signup asked (pay_now). Turn it on once
+// every site shows the payment.
+func payBeforePrepare() bool { return os.Getenv("PAY_BEFORE_PREPARE") == "true" }
+
+// accountMustPayFirst is mustPayFirst for a stored account: one already
+// waiting for its payment, or any with PAY_BEFORE_PREPARE.
+func (h *Handler) accountMustPayFirst(ctx context.Context, accountID string) bool {
+	p, err := db.GetAccountPlan(ctx, h.Accounts, accountID)
+	if err != nil {
+		return false
+	}
+	if !payBeforePrepare() {
+		if held, err := db.HasHeldJobs(ctx, h.Accounts, accountID); err != nil || !held {
+			return false
+		}
+	}
+	monthly, _, _ := h.amountsDue(ctx, accountID, p)
+	return h.mustPayFirst(p.BillingStatus, monthly)
+}
+
+// holdForPayment keeps the account's runnable jobs waiting for payment
+// (and its brand task, when there is one to open).
+func (h *Handler) holdForPayment(ctx context.Context, accountID string, brandTask bool) []db.ProvisioningJob {
+	jobs, err := db.HoldJobsForPayment(ctx, h.Accounts, accountID)
+	if err != nil {
+		log.Printf("billing: hold %s: %v", accountID, err)
+	}
+	if brandTask {
+		_, _ = db.SetBrandTaskHeld(ctx, h.Accounts, accountID, true)
+	}
+	return jobs
+}
+
+// releaseAfterPayment starts what was waiting for the account's payment
+// (paid, or a 100% code).
+func (h *Handler) releaseAfterPayment(ctx context.Context, accountID, why string) {
+	ctx = context.WithoutCancel(ctx)
+	jobs, err := db.ReleaseJobsAfterPayment(ctx, h.Accounts, accountID)
+	if err != nil {
+		log.Printf("billing: release %s: %v", accountID, err)
+		return
+	}
+	held, _ := db.SetBrandTaskHeld(ctx, h.Accounts, accountID, false)
+	if len(jobs) == 0 && !held {
+		return
+	}
+	pacc, err := h.ProvisionAccount(ctx, accountID)
+	if err != nil {
+		log.Printf("billing: release %s: %v", accountID, err)
+		return
+	}
+	if held {
+		if setup, err := db.GetAccountSetup(ctx, h.Accounts, accountID); err == nil {
+			var kit brand.Kit
+			if json.Unmarshal(setup.Kit, &kit) == nil {
+				if err := h.Provision.BrandTask(ctx, pacc, provision.Brief{Company: pacc.Company, ClientID: pacc.ClientID, Essence: setup.BrandEssence, Kit: &kit}); err != nil {
+					log.Printf("billing: brand task %s: %v", accountID, err)
+				}
+			}
+		}
+	}
+	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, nil, "provisioning_released", why+": empezamos a preparar tu cuenta.")
+	h.Provision.RunAll(pacc, jobs)
 }
