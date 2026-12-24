@@ -85,6 +85,9 @@ sitio web. Un código del 100 % para siempre deja la cuenta sin costo
 las cuentas se crean sin pago. El pago con tarjeta (Recurrente) está en
 pruebas: en Configuración → Tu pago el dueño paga el plan cada mes, y aparte
 una sola vez la construcción del sitio; Recurrente solo recibe el monto final.
+Pagar antes de preparar: el registro termina con el pago y el ERP, el sitio
+y lo demás empiezan cuando se confirma (un código del 100 % no espera). El
+sitio web espera además el pago de su construcción.
 
 ### Lo que se aprovisiona al registrarse
 

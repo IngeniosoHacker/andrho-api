@@ -110,7 +110,12 @@ func (h *Handler) AccountSite(c *gin.Context) {
 	ctx := c.Request.Context()
 	s, err := db.GetAccountSite(ctx, h.Accounts, claims.AccountID)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"site": nil})
+		// No site yet: what it can buy (Web → Crear mi sitio).
+		resp := gin.H{"site": nil}
+		if acc, err := db.GetAccountByID(ctx, h.Accounts, claims.AccountID); err == nil {
+			resp["options"] = plans.SiteOptions(acc.Plan)
+		}
+		c.JSON(http.StatusOK, resp)
 		return
 	}
 	seo, _ := db.GetSiteSEO(ctx, h.Accounts, claims.AccountID)
@@ -312,31 +317,42 @@ func (h *Handler) PublicLogo(c *gin.Context) {
 
 // activateOfferedSite starts the site of an account whose site was only
 // offered, once its plan (or an add-on) includes one: the same website job
-// as at signup, without repeating the onboarding.
-func (h *Handler) activateOfferedSite(ctx context.Context, accountID string) {
+// as at signup, without repeating the onboarding. It returns true when the
+// job waits for a payment (the plan, or the site's construction when the
+// request asked to pay first: payNow, or PAY_BEFORE_PREPARE).
+func (h *Handler) activateOfferedSite(ctx context.Context, accountID string, payNow bool) bool {
 	s, err := db.GetAccountSite(ctx, h.Accounts, accountID)
 	if err != nil || s.Status != db.SiteOffered {
-		return
+		return false
 	}
 	if caps, err := h.accountCaps(ctx, accountID); err != nil || !caps.Website {
-		return
+		return false
+	}
+	// Already waiting for its payment (bought twice before paying).
+	if jobs, err := db.ListProvisioningJobs(ctx, h.Accounts, accountID); err == nil {
+		for _, j := range jobs {
+			if j.Kind == "website" && j.Status == provision.StatusWaitingPayment {
+				return true
+			}
+		}
 	}
 	pacc, err := h.ProvisionAccount(ctx, accountID)
 	if err != nil {
-		return
+		return false
 	}
 	job, err := h.Provision.PlanWebsite(ctx, pacc, h.websiteBrief(ctx, pacc))
 	if err != nil {
 		log.Printf("site: activate %s: %v", pacc.ClientID, err)
-		return
+		return false
 	}
-	if h.accountMustPayFirst(ctx, accountID) {
-		h.holdForPayment(ctx, accountID, false)
-		_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, nil, "site_activated", "Tu plan ya incluye sitio web: lo construimos en cuanto se confirme tu pago.")
-		return
+	if h.accountMustPayFirst(ctx, accountID) || ((payNow || payBeforePrepare()) && h.setupDue(ctx, accountID)) {
+		_ = db.HoldJob(ctx, h.Accounts, job.ID)
+		_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, nil, "site_activated", "Tu sitio web empieza a construirse en cuanto se confirme su pago.")
+		return true
 	}
 	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, nil, "site_activated", "Tu plan ya incluye sitio web: empezamos a construirlo.")
 	h.Provision.RunAll(pacc, []db.ProvisioningJob{job})
+	return false
 }
 
 // websiteBrief rebuilds the Creator's brief from what the signup recorded.
