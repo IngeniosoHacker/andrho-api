@@ -254,9 +254,7 @@ func (h *Handler) confirmCheckout(ctx context.Context, id string) (bool, error) 
 			desc += " (prueba)"
 		}
 		_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), row.AccountID, nil, "payment_received", desc)
-		if row.Kind == "plan" {
-			h.releaseAfterPayment(ctx, row.AccountID, "Pago confirmado")
-		}
+		h.releaseAfterPayment(ctx, row.AccountID, "Pago confirmado")
 	}
 	return true, nil
 }
@@ -443,11 +441,37 @@ func (h *Handler) holdForPayment(ctx context.Context, accountID string, brandTas
 	return jobs
 }
 
-// releaseAfterPayment starts what was waiting for the account's payment
-// (paid, or a 100% code).
+// setupDue: the website's construction is still to pay (payments on).
+func (h *Handler) setupDue(ctx context.Context, accountID string) bool {
+	if !h.Recurrente.Enabled() {
+		return false
+	}
+	p, err := db.GetAccountPlan(ctx, h.Accounts, accountID)
+	if err != nil {
+		return false
+	}
+	_, setup, _ := h.amountsDue(ctx, accountID, p)
+	if setup <= 0 {
+		return false
+	}
+	paid, err := db.SetupPaid(ctx, h.Accounts, accountID)
+	return err == nil && !paid
+}
+
+// releaseAfterPayment starts what was waiting for the account's payments
+// (paid, or a 100% code): everything once the plan is paid, except the
+// website while its construction is still to pay.
 func (h *Handler) releaseAfterPayment(ctx context.Context, accountID, why string) {
 	ctx = context.WithoutCancel(ctx)
-	jobs, err := db.ReleaseJobsAfterPayment(ctx, h.Accounts, accountID)
+	p, err := db.GetAccountPlan(ctx, h.Accounts, accountID)
+	if err != nil || (h.Recurrente.Enabled() && p.BillingStatus == "pending_payment") {
+		return // the plan isn't paid yet: nothing starts
+	}
+	var keep []string
+	if h.setupDue(ctx, accountID) {
+		keep = []string{"website"}
+	}
+	jobs, err := db.ReleaseJobsAfterPayment(ctx, h.Accounts, accountID, keep)
 	if err != nil {
 		log.Printf("billing: release %s: %v", accountID, err)
 		return
@@ -471,6 +495,13 @@ func (h *Handler) releaseAfterPayment(ctx context.Context, accountID, why string
 			}
 		}
 	}
-	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, nil, "provisioning_released", why+": empezamos a preparar tu cuenta.")
+	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, nil, "provisioning_released", why+": empezamos a preparar "+releasedWhat(jobs)+".")
 	h.Provision.RunAll(pacc, jobs)
+}
+
+func releasedWhat(jobs []db.ProvisioningJob) string {
+	if len(jobs) == 1 && jobs[0].Kind == "website" {
+		return "tu sitio web"
+	}
+	return "tu cuenta"
 }

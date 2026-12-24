@@ -109,7 +109,7 @@ func (h *Handler) UpdatePlan(c *gin.Context) {
 	}
 	_ = db.SetAccountPlanPlan(ctx, h.Accounts, claims.AccountID, req.Plan, plans.MustGet(req.Plan).Price)
 	// A site the old plan only offered starts now (todo.md B1).
-	h.activateOfferedSite(ctx, claims.AccountID)
+	h.activateOfferedSite(ctx, claims.AccountID, false)
 
 	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), claims.AccountID, &claims.Sub, "plan_changed", "Plan cambiado a "+req.Plan)
 	// A plan without live sales hides them in the ERP too (and back).

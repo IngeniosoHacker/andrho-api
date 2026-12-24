@@ -160,12 +160,29 @@ func HoldJobsForPayment(ctx context.Context, pool *pgxpool.Pool, accountID strin
 	return ListProvisioningJobs(ctx, pool, accountID)
 }
 
-// ReleaseJobsAfterPayment moves the account's held jobs back to pendiente
-// and returns them (to run). The detail is set again by the job itself.
-func ReleaseJobsAfterPayment(ctx context.Context, pool *pgxpool.Pool, accountID string) ([]ProvisioningJob, error) {
-	return queryJobs(ctx, pool,
+// ReleaseJobsAfterPayment moves the account's held jobs back to pendiente,
+// except those of the kinds in keep, and returns them (to run). The
+// detail is set again by the job itself.
+func ReleaseJobsAfterPayment(ctx context.Context, pool *pgxpool.Pool, accountID string, keep []string) ([]ProvisioningJob, error) {
+	if keep == nil {
+		keep = []string{}
+	}
+	rows, err := pool.Query(ctx,
 		`UPDATE provisioning_jobs SET status = 'pendiente', detail = 'En cola', updated_at = now()
-		  WHERE account_id = $1 AND status = 'esperando_pago' RETURNING `+jobCols, accountID)
+		  WHERE account_id = $1 AND status = 'esperando_pago' AND NOT (kind = ANY($2)) RETURNING `+jobCols, accountID, keep)
+	if err != nil {
+		return nil, fmt.Errorf("db: release jobs: %w", err)
+	}
+	defer rows.Close()
+	out := []ProvisioningJob{}
+	for rows.Next() {
+		j, err := scanJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
 }
 
 // SetBrandTaskHeld records (or clears) a brand task waiting for payment;
@@ -187,4 +204,12 @@ func HasHeldJobs(ctx context.Context, pool *pgxpool.Pool, accountID string) (boo
 	err := pool.QueryRow(ctx,
 		`SELECT EXISTS (SELECT 1 FROM provisioning_jobs WHERE account_id = $1 AND status = 'esperando_pago')`, accountID).Scan(&held)
 	return held, err
+}
+
+// HoldJob puts one job to wait for a payment.
+func HoldJob(ctx context.Context, pool *pgxpool.Pool, id string) error {
+	_, err := pool.Exec(ctx,
+		`UPDATE provisioning_jobs SET status = 'esperando_pago', detail = 'Empieza en cuanto se confirme su pago.', updated_at = now()
+		  WHERE id = $1 AND status = 'pendiente'`, id)
+	return err
 }

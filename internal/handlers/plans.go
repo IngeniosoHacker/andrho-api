@@ -169,6 +169,9 @@ func (h *Handler) AdminPaymentSkipped(c *gin.Context) {
 
 type buySiteRequest struct {
 	Level string `json:"level"` // basico | tienda | pro
+	// PayNow: the panel asks for the construction's payment right away
+	// (Web → Crear mi sitio); the site waits for it.
+	PayNow bool `json:"pay_now"`
 }
 
 // BuySite handles POST /account/site/buy (owner): the website bought after
@@ -207,21 +210,32 @@ func (h *Handler) BuySite(c *gin.Context) {
 	_ = json.Unmarshal(ap.Addons, &addons)
 	// One site per account: a higher level replaces the one bought before.
 	kept := []plans.Selection{}
+	var prev *plans.SiteOption
 	for _, a := range addons {
 		if plans.IsSite(a.FeatureID) {
 			for _, l := range plans.SiteOptions(acc.Plan) {
 				if l.FeatureID == a.FeatureID || "sitio_"+l.ID == a.FeatureID {
 					ap.AddonsTotal -= l.Monthly
+					l := l
+					prev = &l
 				}
 			}
 			continue
 		}
 		kept = append(kept, a)
 	}
+	if prev != nil && prev.FeatureID == offer.FeatureID {
+		respondError(c, http.StatusConflict, "Ya elegiste ese sitio.")
+		return
+	}
 	kept = append(kept, plans.Selection{FeatureID: offer.FeatureID, Qty: 1})
 	ap.Addons, _ = json.Marshal(kept)
 	ap.AddonsTotal += offer.Monthly
 	ap.Total = ap.BasePrice + ap.AddonsTotal
+	// A construction not paid yet is replaced, not added to.
+	if paid, _ := db.SetupPaid(ctx, h.Accounts, acc.ID); prev != nil && !paid {
+		ap.SetupTotal = max(0, ap.SetupTotal-prev.Setup)
+	}
 	ap.SetupTotal += offer.Setup
 	if err := db.SaveAccountPlan(ctx, h.Accounts, ap); err != nil {
 		respondError(c, http.StatusInternalServerError, "internal error")
@@ -229,8 +243,26 @@ func (h *Handler) BuySite(c *gin.Context) {
 	}
 	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), acc.ID, &claims.Sub, "site_bought",
 		fmt.Sprintf("%s: %s una vez y %s al mes", offer.Label, plans.FormatQ(offer.Setup), plans.FormatQ(offer.Monthly)))
-	h.activateOfferedSite(ctx, acc.ID)
-	c.JSON(http.StatusOK, gin.H{"ok": true, "site": offer, "monthly_total": ap.Total, "setup_total": ap.SetupTotal})
+	// Accounts that didn't pick a site at signup have no address reserved
+	// yet: reserve it so the site can be built.
+	if _, err := db.GetAccountSite(ctx, h.Accounts, acc.ID); err != nil {
+		if pacc, err := h.ProvisionAccount(ctx, acc.ID); err == nil {
+			if _, err := h.Provision.OfferSite(ctx, pacc); err != nil {
+				log.Printf("site: reserve %s: %v", acc.SiteID, err)
+			}
+		}
+	}
+	held := h.activateOfferedSite(ctx, acc.ID, req.PayNow)
+	// payment_required: what to pay before the site starts ("plan" or
+	// "setup"), or "" when it's already being built.
+	pay := ""
+	if held {
+		pay = "setup"
+		if h.accountMustPayFirst(ctx, acc.ID) {
+			pay = "plan"
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "site": offer, "monthly_total": ap.Total, "setup_total": ap.SetupTotal, "payment_required": pay})
 }
 
 // oldIncludedSite is the website the plans included before 2026-12-24.
