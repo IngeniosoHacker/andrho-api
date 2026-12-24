@@ -66,6 +66,10 @@ type registerRequest struct {
 	// A discount code (internal/discounts), checked again here: the price
 	// the browser showed is never trusted.
 	DiscountCode string `json:"discount_code"`
+	// PayNow: this signup shows the card payment at the end, so the
+	// account's setup waits for it (see payFirst). Older signups don't
+	// send it; PAY_BEFORE_PREPARE=true makes it the rule for everyone.
+	PayNow bool `json:"pay_now"`
 	VisitorID string `json:"visitor_id"` // the web tracker's _atrk_vid
 }
 
@@ -303,7 +307,17 @@ func (h *Handler) Register(c *gin.Context) {
 	if len(logo) > 0 {
 		_, _, _ = h.storeAsset(ctx, acc.ID, &user.ID, "logo", "logo"+logoExt[logoType], logo)
 	}
-	if err := h.Provision.BrandTask(ctx, pacc, brief); err != nil {
+	// Pay before we prepare: with card payments on, an account that has to
+	// pay keeps its ERP, site, WhatsApp and brand task waiting for its
+	// first payment (handlers/payments.go). A 100% code is "comped".
+	monthlyDue := checkout.Quote.Total
+	if discount != nil {
+		monthlyDue = discount.MonthlyFinal
+	}
+	payFirst := h.mustPayFirst(checkout.Status, monthlyDue) && (req.PayNow || payBeforePrepare())
+	if payFirst {
+		jobs = h.holdForPayment(ctx, acc.ID, brief.Kit != nil)
+	} else if err := h.Provision.BrandTask(ctx, pacc, brief); err != nil {
 		log.Printf("register: %s brand task: %v", acc.SiteID, err)
 	}
 
@@ -321,13 +335,18 @@ func (h *Handler) Register(c *gin.Context) {
 	}
 	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), acc.ID, &user.ID, "account_created",
 		"Cuenta creada con el paquete "+req.Plan+" ("+req.Setup+"), "+plans.FormatQ(checkout.Quote.Total)+" al mes"+discountNote(discount))
-	h.Provision.RunAll(pacc, jobs)
+	if !payFirst {
+		h.Provision.RunAll(pacc, jobs)
+	}
 
 	c.JSON(http.StatusCreated, gin.H{
 		"access_token": tokens.AccessToken, "refresh_token": tokens.RefreshToken,
 		"account": acc.ToPublic(), "plan": acc.Plan, "modules": modules, "provisioning": jobs, "business_type": businessType,
 		"discount": discount,
-		"checkout": gin.H{"quote": checkout.Quote, "billing_status": checkout.Status, "payment_skipped": checkout.Charge.Skipped && checkout.Status != "comped"},
+		"checkout": gin.H{"quote": checkout.Quote, "billing_status": checkout.Status, "payment_skipped": checkout.Charge.Skipped && checkout.Status != "comped" && !payFirst,
+			// payment_required: pay now (POST /account/billing/checkout);
+			// nothing is prepared until then.
+			"payment_required": payFirst},
 		"site":     site,
 		"kit":      kit,
 	})

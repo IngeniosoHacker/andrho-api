@@ -189,6 +189,10 @@ func (h *Handler) AdminApplyDiscount(c *gin.Context) {
 	}
 	_, applied := h.accountDiscount(ctx, acc.ID)
 	_ = db.SetComped(ctx, h.Accounts, acc.ID, applied != nil && applied.Free)
+	// A 100% code is as good as a payment: start what was waiting for it.
+	if applied != nil && applied.Free {
+		h.releaseAfterPayment(ctx, acc.ID, "Cuenta sin costo (código "+applied.Code+")")
+	}
 	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), acc.ID, &claims.Sub, "discount_applied",
 		"Código "+code.Code+" aplicado: "+code.Label())
 	h.AdminGetClient(c)

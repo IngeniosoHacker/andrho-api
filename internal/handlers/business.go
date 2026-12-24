@@ -330,6 +330,11 @@ func (h *Handler) activateOfferedSite(ctx context.Context, accountID string) {
 		log.Printf("site: activate %s: %v", pacc.ClientID, err)
 		return
 	}
+	if h.accountMustPayFirst(ctx, accountID) {
+		h.holdForPayment(ctx, accountID, false)
+		_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, nil, "site_activated", "Tu plan ya incluye sitio web: lo construimos en cuanto se confirme tu pago.")
+		return
+	}
 	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), accountID, nil, "site_activated", "Tu plan ya incluye sitio web: empezamos a construirlo.")
 	h.Provision.RunAll(pacc, []db.ProvisioningJob{job})
 }

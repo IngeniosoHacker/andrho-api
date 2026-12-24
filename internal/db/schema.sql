@@ -931,3 +931,9 @@ CREATE TABLE IF NOT EXISTS billing_webhook_events (
 UPDATE accounts SET plan = 'base' WHERE plan = 'plataforma';
 ALTER TABLE account_plan ADD COLUMN IF NOT EXISTS billing_interval TEXT NOT NULL DEFAULT 'month';
 ALTER TABLE billing_checkouts ADD COLUMN IF NOT EXISTS billing_interval TEXT NOT NULL DEFAULT 'month';
+
+-- Pay before we prepare (handlers/payments.go): with card payments on, a
+-- new account that has to pay keeps its costly jobs (ERP, site, AndRho's
+-- WhatsApp) in provisioning_jobs.status 'esperando_pago', and its brand
+-- task for a Creator held here, until the first payment (or a 100% code).
+ALTER TABLE account_setup ADD COLUMN IF NOT EXISTS brand_task_held BOOLEAN NOT NULL DEFAULT false;

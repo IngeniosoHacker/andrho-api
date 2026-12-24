@@ -167,6 +167,9 @@ const (
 	// WhatsApp from the dashboard).
 	StatusWaitingClient = "esperando_cliente"
 	StatusError         = "error"
+	// StatusWaitingPayment: held until the account's first payment
+	// (handlers/payments.go); nothing costly runs before it.
+	StatusWaitingPayment = "esperando_pago"
 )
 
 // Plan creates one job per service req asks for.
@@ -428,7 +431,8 @@ func jobEventText(kind, status string) string {
 	states := map[string]string{
 		StatusRunning: "en proceso", StatusDone: "listo", StatusWaitingVPS: "esperando el servidor",
 		StatusWaitingMeta: "esperando a Meta", StatusError: "con error, se reintentará",
-		StatusWaitingClient: "esperando que lo conectes",
+		StatusWaitingPayment: "esperando tu pago",
+		StatusWaitingClient:  "esperando que lo conectes",
 	}
 	return names[kind] + ": " + states[status]
 }
