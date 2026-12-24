@@ -199,7 +199,15 @@ func (h *Handler) CreateBillingCheckout(c *gin.Context) {
 		}
 	}
 	back := h.returnURL(req.ReturnURL)
+	// Prefill the payer with who is paying; without it the checkout still works.
+	var customer string
+	if u, err := db.GetUserByID(ctx, h.Accounts, claims.Sub); err == nil && u.Email != "" {
+		if customer, err = h.Recurrente.Customer(ctx, u.Email, u.DisplayName); err != nil {
+			log.Printf("billing: customer %s: %v", acc.ID, err)
+		}
+	}
 	ch, err := h.Recurrente.CreateCheckout(ctx, billing.CheckoutRequest{
+		CustomerID: customer,
 		Items:      []billing.CheckoutItem{item},
 		SuccessURL: withParam(back, "pago", "ok"),
 		CancelURL:  withParam(back, "pago", "cancelado"),

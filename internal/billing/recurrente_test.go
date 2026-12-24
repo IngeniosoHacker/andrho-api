@@ -55,7 +55,12 @@ func TestRecurrenteSandbox(t *testing.T) {
 		t.Fatal("needs a sk_test_ key")
 	}
 	ctx := context.Background()
+	cus, err := r.Customer(ctx, "prueba-it@andrho.dev", "Prueba AndRho")
+	if err != nil || cus == "" {
+		t.Fatalf("customer: %q %v", cus, err)
+	}
 	ch, err := r.CreateCheckout(ctx, CheckoutRequest{
+		CustomerID: cus,
 		Items:      []CheckoutItem{{Name: "AndRho prueba", Amount: 5, Recurring: true}},
 		SuccessURL: "https://andrho.com/dashboard/?pago=ok", CancelURL: "https://andrho.com/dashboard/?pago=cancelado",
 		Metadata: map[string]string{"account_id": "it-test"},
@@ -73,4 +78,5 @@ func TestRecurrenteSandbox(t *testing.T) {
 	if got.Paid() || got.Metadata["account_id"] != "it-test" {
 		t.Fatalf("get: %+v", got)
 	}
+	t.Logf("checkout %s", ch.CheckoutURL)
 }
