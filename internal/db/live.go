@@ -126,6 +126,18 @@ func CreateLiveSession(ctx context.Context, pool *pgxpool.Pool, s LiveSession) e
 	return err
 }
 
+// AdoptLiveSession gives a live organized in the ERP its session, unless it
+// already has one (then that one is returned).
+func AdoptLiveSession(ctx context.Context, pool *pgxpool.Pool, s LiveSession) (LiveSession, error) {
+	if _, err := pool.Exec(ctx, `INSERT INTO live_sessions (id, account_id, odoo_live_id, page_id)
+		SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM live_sessions WHERE account_id = $2 AND odoo_live_id = $3)`,
+		s.ID, s.AccountID, s.OdooLiveID, s.PageID); err != nil {
+		return LiveSession{}, err
+	}
+	return scanSession(pool.QueryRow(ctx, `SELECT `+sessionCols+` FROM live_sessions WHERE account_id = $1 AND odoo_live_id = $2
+		ORDER BY created_at LIMIT 1`, s.AccountID, s.OdooLiveID))
+}
+
 // GetLiveSession reads one of an account's sessions ("" account = any).
 func GetLiveSession(ctx context.Context, pool *pgxpool.Pool, accountID, id string) (LiveSession, error) {
 	return scanSession(pool.QueryRow(ctx,

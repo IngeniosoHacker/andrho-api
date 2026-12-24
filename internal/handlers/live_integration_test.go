@@ -498,6 +498,52 @@ func TestLiveEndToEnd(t *testing.T) {
 	if loc[0].(map[string]any)["key"] != "products" {
 		t.Fatalf("locate %v", loc)
 	}
+
+	// Lives organized in the ERP's Facebook and TikTok tabs: the Facebook
+	// one gets its session when the panel lists lives (once, however many
+	// times it lists them) and starts like the panel's; TikTok's doesn't.
+	erpLive := func(channel, url string) int {
+		vals := map[string]any{"name": "Desde el ERP " + channel, "channel": channel,
+			"line_ids": []any{[]any{0, 0, map[string]any{"product_id": pids[2], "live_name": "Vestido " + channel, "price": 200}}}}
+		if url != "" {
+			vals["live_url"] = url
+		}
+		var id int
+		if err := cl.Exec(ctx, "andrho.live.sale", "create", []any{vals}, nil, &id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	fbLive := erpLive("facebook", "")
+	ttLive := erpLive("tiktok", "https://www.tiktok.com/@tienda_ana/live")
+	findLive := func(id int) map[string]any {
+		for _, l := range call("GET", "/live/sessions", nil)["lives"].([]any) {
+			if row := l.(map[string]any); int(row["odoo_id"].(float64)) == id {
+				return row
+			}
+		}
+		t.Fatalf("live %d not listed", id)
+		return nil
+	}
+	fb := findLive(fbLive)
+	if fb["session_id"] == nil || fb["status"] != "ready" || fb["channel"] != "facebook" {
+		t.Fatalf("erp facebook live %v", fb)
+	}
+	if again := findLive(fbLive); again["session_id"] != fb["session_id"] {
+		t.Fatalf("adopted twice: %v then %v", fb["session_id"], again["session_id"])
+	}
+	if tt := findLive(ttLive); tt["session_id"] != nil || tt["channel"] != "tiktok" {
+		t.Fatalf("erp tiktok live %v", tt)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM live_sessions WHERE account_id = $1 AND odoo_live_id = $2`, accountID, fbLive).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("sessions for the erp live: %d %v", n, err)
+	}
+	started := call("POST", "/live/sessions/"+fb["session_id"].(string)+"/start", map[string]any{"live_url": ""})
+	if started["session"].(map[string]any)["status"] != "live" {
+		t.Fatalf("erp live start %v", started)
+	}
+	call("POST", "/live/sessions/"+fb["session_id"].(string)+"/end", nil)
 }
 
 func claimByComment(ctx context.Context, pool *pgxpool.Pool, commentID string) (db.LiveClaim, error) {
