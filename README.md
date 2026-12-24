@@ -354,27 +354,56 @@ add-ons from the catalog (`internal/plans`) and stores them in
 `checkout` (`quote`, `billing_status`, `payment_skipped`) and `site` (when
 it was only offered). `GET /admin/billing/skipped` lists the accounts that
 skipped payment (`db.PaymentSkippedQuery`, also runnable in psql).
+`POST /account/billing/checkout {"kind": "plan", "interval": "year"}` charges a
+year at once (`plans.AnnualMonths` = 11 months; 12 with a discount code: the
+code and the free month don't add up), as a Recurrente item with
+`billing_interval: year`.
 
 ### Plans: `GET /plans`, `POST /plans/quote`
 
 The catalog (`internal/plans`) is the single source of plans, prices,
-limits, capabilities and add-ons: base (Q120), plataforma (Q349), despegue
-(Q750), en_orbita (Q1,200), galaxy (Q2,990; `galactico` is accepted as its
-old id). Gates read capabilities (`plans.Effective(plan, addons)`), never a
-plan's name.
+limits, capabilities and add-ons. Since 2026-12-24 (`Propuesta_final.md`)
+every plan has all the software (unlimited users, every ERP module, FEL,
+Facebook e Instagram, venta en vivo, pedidos por WhatsApp, AndRho por
+WhatsApp, personal en obra); plans differ in capacity. Prices include IVA:
 
-`POST /plans/quote` `{ "plan": "plataforma", "addons": [{ "feature_id": "sitio_web_basico" }], "needs": ["sitio_web"] }`
-returns `plan` (with `includes`), `next_plan`, `features`
-(`getNextPlanFeatures`: what the next plan adds, the analysis' needs first,
-each with `featureId`, `label`, `detail`, `addon` {price, max_qty}, `requires`)
-and `quote` (`calculateAddonPrice`: `basePrice`, `addons`, `addonsTotal`,
-`total`, `nextPlan`, `nextPlanPrice`, `upgradeIsCheaper`). Add-on price =
-⌈Δ × weight / Σweights × 1.3⌉ to Q5, so buying everything separately always
-costs more than the next plan. Only the next plan's add-ons are offered.
+| | base | despegue | en_orbita | galaxy |
+|---|---|---|---|---|
+| Q/mes | 249 | 499 | 899 | 1,799 |
+| sucursales | 1 | 3 | 6 | 15 |
+| pedidos digitales/mes | 50 | 300 | 1,000 | 3,000 |
+| facturas FEL/mes | 100 | 250 | 500 | 1,000 |
+| sugerencias · publicaciones · comandos/mes | 5 · 8 · 30 | 15 · 30 · 100 | 40 · 90 · 200 | 100 · 200 · 300 |
 
-Creator tasks per month come from the plan (0/0/1/2/4) plus `creator_task`
-add-ons; accepting a suggestion beyond that answers `402` with
+`plataforma` is accepted as an old id of `base` (and `galactico` of
+`galaxy`); at start `RepriceUnpaidPlans` brings unpaid purchases to today's
+prices (paid ones keep theirs). Gates read capabilities
+(`plans.Effective(plan, addons)`), never a plan's name.
+
+Add-ons, the same on every plan (`plans.Addons`, one entry each in
+`addonList`): `sucursal_extra` Q149, `pedidos_extra` (100) Q99,
+`comandos_extra` (100) Q25, `creator_task` Q399, `soporte_llamada` (1 h)
+Q175, plus the website (`site.go`: Q1,500 / 2,500 / 4,000 once + Q199/mes).
+The capacity ones (sucursales, pedidos) are capped: they never cost more
+than the difference with the next plan (`quote.capped`, `capCredit`,
+`upgradeIsCheaper` then recommends moving up). `plans.Overages` is the
+overage list (FEL Q0.25, grace 10 % / 72 h) and `plans.AnnualMonths` (11)
+the yearly payment; `GET /plans` returns `addons`, `overage` and
+`annual_months`.
+
+`POST /plans/quote` `{ "plan": "base", "addons": [{ "feature_id": "sucursal_extra", "qty": 1 }], "needs": ["logistica"] }`
+returns `plan` (with `includes`), `next_plan`, `features` (the add-ons
+offered, the analysis' needs first, each with `featureId`, `label`,
+`detail`, `addon` {price, max_qty, capacity, unit}, `requires`) and `quote`
+(`basePrice`, `addons`, `addonsTotal`, `total`, `annualTotal`, `nextPlan`,
+`nextPlanPrice`, `upgradeIsCheaper`, `capped`, `capCredit`).
+
+Creator tasks per month are `creator_task` add-ons (no plan includes them);
+accepting a suggestion beyond that answers `402` with
 `code: "creator_quota"`. The website build doesn't count.
+
+Not metered yet: counting digital orders and FEL invoices per month and
+charging the overage. The capacities and prices are in the catalog.
 
 `GET /account/provisioning` returns the setup, the jobs and the Creators
 tasks of the account; `GET /account/logo` the uploaded logo. `/auth/me` now
@@ -414,7 +443,7 @@ and customers. `GET /erp/imports` lists the runs (`etl_runs`).
 ### Venta en vivo: `/live/*`, `/meta/*` and `GET /erp/locate`
 
 Selling through Facebook lives (`founder/live-sale-spec.md`). Gated by the
-plan's `live_sale` capability (Plataforma and up). The ERP side is the
+plan's `live_sale` capability (every plan). The ERP side is the
 `andrho_live_sale` module (`andrho_odoo` repo): lives and their items,
 reservations in stock, shipping cards (PDF, four 10 × 10 cm per letter page)
 and buyers (loyalty). AndRho talks to Meta (`internal/meta`) and holds the
@@ -522,7 +551,7 @@ Products AndRho posted or listed in the last 14 days aren't suggested again.
   same Meta connection (`meta_pages`) and the same `meta.Scopes`.
 
 The dashboard's **Facebook e Instagram** section (`social_api.go`, gated by
-the plan's `Social` capability, Plataforma and up; `features.facebook` in
+the plan's `Social` capability, every plan; `features.facebook` in
 `GET /auth/me`):
 
 - `GET /social/status`: the Page, its Instagram, the catalog, the ERP and
@@ -640,7 +669,7 @@ Migration: `meta_pages.fb_user_id`, `meta_data_deletions`.
 Everything that goes to a buyer (live sales, confirmations, CRM, notices)
 leaves from **the store's number, with its name**; AndRho's number is only
 the control channel. Behind `WHATSAPP_EMBEDDED_SIGNUP_ENABLED`; plans with
-`own_number` (Plataforma and up). Audit and Meta's rules:
+`own_number` (every plan). Audit and Meta's rules:
 `docs/auditoria-whatsapp-por-cliente.md`.
 
 - `GET /whatsapp/business`: number, display name and its approval, quality,
@@ -676,7 +705,7 @@ Test (real Postgres, fake Graph API): `WA_IT_PG=… go test -run WhatsApp ./inte
 (business verification, App Review, advanced access); in development mode it
 works with accounts that have a role in the app (up to 10 sign-ups a week).
 
-### Orders by WhatsApp: `/orders/*` (Plataforma and up)
+### Orders by WhatsApp: `/orders/*` (every plan)
 
 A **sale** is a menu of ERP products with their options (size, extras…); its
 wa.me link goes in a Facebook, Instagram or TikTok post, and the buyer
@@ -940,8 +969,8 @@ it needs.
 All return:
 
 - `needs`: every module the business needs, most important first.
-- `packages`: one per plan of the catalog (Base 1 module, Plataforma 2,
-  Despegue 3, En órbita 6, Galaxy all), each with its price, label, core
+- `packages`: one per plan of the catalog (every plan holds all the
+  modules since 2026-12-24), each with its price, label, core
   (`plans.Includes`), the modules it includes, the ones it leaves out
   (`missing`) and a `pitch`.
 - `recommended`: always `galaxy`, the package put forward;

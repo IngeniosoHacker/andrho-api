@@ -52,7 +52,8 @@ func TestBlendPlan(t *testing.T) {
 		{"despegue", "galactico", "en_orbita"},
 		{"despegue", "en_orbita", "en_orbita"},
 		{"en_orbita", "galactico", "galaxy"},
-		{"base", "galaxy", "despegue"},
+		{"base", "galaxy", "en_orbita"},
+		{"base", "despegue", "despegue"},
 		{"galactico", "despegue", "en_orbita"},
 		{"en_orbita", "luna", "en_orbita"},
 	}

@@ -923,3 +923,11 @@ CREATE TABLE IF NOT EXISTS billing_webhook_events (
   event_type  TEXT NOT NULL DEFAULT '',
   received_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Catalog of 2026-12-24 (internal/plans, Propuesta_final.md): Plataforma
+-- merged into Base; the unpaid purchases are repriced at start
+-- (handlers.RepriceUnpaidPlans). billing_interval: month | year (the
+-- yearly payment charges plans.AnnualMonths months).
+UPDATE accounts SET plan = 'base' WHERE plan = 'plataforma';
+ALTER TABLE account_plan ADD COLUMN IF NOT EXISTS billing_interval TEXT NOT NULL DEFAULT 'month';
+ALTER TABLE billing_checkouts ADD COLUMN IF NOT EXISTS billing_interval TEXT NOT NULL DEFAULT 'month';

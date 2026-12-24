@@ -11,11 +11,11 @@ import (
 )
 
 func TestTwoPeopleWantingEverything(t *testing.T) {
-	r := Assess(context.Background(), nil, Input{TeamSize: 2, AccessUsers: 2, Sectors: []string{"comercio"}, Budget: "349_750", WantsSite: true})
+	r := Assess(context.Background(), nil, Input{TeamSize: 2, AccessUsers: 2, Sectors: []string{"comercio"}, Budget: "249_499", WantsSite: true})
 	if r.Source != "go" || r.Recommended == "galaxy" || r.P("galaxy") > 0.05 {
 		t.Fatalf("2 people: %+v", r)
 	}
-	if r.Recommended != "plataforma" && r.Recommended != "base" {
+	if r.Recommended != "despegue" && r.Recommended != "base" {
 		t.Errorf("recommended %s: %+v", r.Recommended, r.Plans)
 	}
 	if Reason(r, "galaxy") == "" {
@@ -24,7 +24,7 @@ func TestTwoPeopleWantingEverything(t *testing.T) {
 }
 
 func TestBigBudgetBigTeam(t *testing.T) {
-	r := Assess(context.Background(), nil, Input{TeamSize: 60, AccessUsers: 20, Sectors: []string{"manufactura"}, Budget: "desde_2990"})
+	r := Assess(context.Background(), nil, Input{TeamSize: 60, AccessUsers: 20, Sectors: []string{"manufactura"}, Budget: "desde_1799"})
 	if r.Recommended != "galaxy" || r.P("galaxy") < 0.6 {
 		t.Fatalf("%+v", r)
 	}
@@ -34,8 +34,8 @@ func TestBigBudgetBigTeam(t *testing.T) {
 }
 
 func TestBudgetMovesTheEstimate(t *testing.T) {
-	low := Assess(context.Background(), nil, Input{TeamSize: 8, Budget: "hasta_120"})
-	high := Assess(context.Background(), nil, Input{TeamSize: 8, Budget: "1200_2990"})
+	low := Assess(context.Background(), nil, Input{TeamSize: 8, Budget: "hasta_249"})
+	high := Assess(context.Background(), nil, Input{TeamSize: 8, Budget: "899_1799"})
 	none := Assess(context.Background(), nil, Input{TeamSize: 8})
 	if !(low.Capacity.Median < none.Capacity.Median && none.Capacity.Median < high.Capacity.Median) {
 		t.Fatalf("medians %d %d %d", low.Capacity.Median, none.Capacity.Median, high.Capacity.Median)
@@ -48,10 +48,10 @@ func TestBudgetMovesTheEstimate(t *testing.T) {
 	}
 }
 
-func TestUsersRaiseTheCost(t *testing.T) {
+func TestUsersAreFree(t *testing.T) {
 	in := build(Input{TeamSize: 10, AccessUsers: 10})
 	for _, p := range in.Plans {
-		if p.ID == "despegue" && p.Cost != 750+4*15 { // 6 included, 4 extra at Q15
+		if p.ID == "despegue" && p.Cost != 499 { // users are unlimited on every plan
 			t.Fatalf("despegue cost %d", p.Cost)
 		}
 	}
@@ -65,8 +65,8 @@ func TestRMatchesGo(t *testing.T) {
 	os.Setenv("R_SCRIPTS_DIR", "../../stats")
 	defer os.Unsetenv("R_SCRIPTS_DIR")
 	for _, in := range []Input{
-		{TeamSize: 2, AccessUsers: 2, Sectors: []string{"comercio"}, Budget: "349_750", WantsSite: true},
-		{TeamSize: 40, Sectors: []string{"salud", "servicios"}, Budget: "desde_2990"},
+		{TeamSize: 2, AccessUsers: 2, Sectors: []string{"comercio"}, Budget: "249_499", WantsSite: true},
+		{TeamSize: 40, Sectors: []string{"salud", "servicios"}, Budget: "desde_1799"},
 		{CompanySize: "11-50"},
 	} {
 		r := Assess(context.Background(), &rstats.Client{}, in)

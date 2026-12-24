@@ -25,8 +25,10 @@ ya usa: se conecta a sus herramientas en lugar de obligarlo a migrar.
 
 Sectores a los que apunta: comercio y retail, restaurantes y cafés, servicios,
 construcción, manufactura, logística y transporte, salud (clínicas y
-consultorios) y venta en vivo por redes. Los planes van de una sucursal y un
-usuario a sucursales y usuarios ilimitados.
+consultorios) y venta en vivo por redes. Todos los planes traen todo el
+software y usuarios ilimitados; cambian en capacidad: de una sucursal a 15,
+y en pedidos digitales y facturas al mes. Lo que hace una persona (tareas de
+Creators, sitio web, llamadas) se suma aparte.
 
 Durante la beta todos los planes son gratis. No menciones precios.
 
@@ -110,7 +112,7 @@ una sola vez la construcción del sitio; Recurrente solo recibe el monto final.
 - En camino: redes sociales, inventario, clientes, prospectos, sucursales e
   histórico de operaciones.
 
-### Pedidos por WhatsApp (desde Plataforma)
+### Pedidos por WhatsApp (todos los planes)
 
 - La tienda crea una venta con productos de su ERP y sus opciones (tamaño,
   extras) y pone su enlace en una publicación de Facebook, Instagram o TikTok.
@@ -120,7 +122,7 @@ una sola vez la construcción del sitio; Recurrente solo recibe el monto final.
   su propio WhatsApp.
 - TikTok no deja leer los comentarios de un live: ahí se vende con el enlace.
 
-### Venta en vivo y su CRM (desde Plataforma)
+### Venta en vivo y su CRM (todos los planes)
 
 Lives de Facebook (Instagram todavía no): el primer comentario con el nombre
 corto del artículo lo aparta y recibe por Messenger la pregunta con Sí/No.
@@ -150,7 +152,7 @@ copiar y pegar. Diseño mixto: el dueño decide desde el panel y el personal
 trabaja el resultado en el ERP (reservas, tarjetas de envío, anuncios por
 publicar). Nunca se publica ni se envía nada sin la aprobación del dueño.
 
-### El WhatsApp de la tienda (desde Plataforma)
+### El WhatsApp de la tienda (todos los planes)
 
 Cada tienda conecta su número con el inicio de sesión de Meta: uno nuevo, o
 el que ya usa en la app WhatsApp Business (sigue funcionando en su celular;
@@ -159,7 +161,7 @@ lo aprobó, la calidad del número, si falta el método de pago (se agrega en
 WhatsApp Manager, a nombre de la tienda) y un botón para desconectarlo. Hasta
 que Meta verifique a AndRho como proveedor, solo se puede conectar en prueba.
 
-### AndRho por WhatsApp (En órbita y Galaxy)
+### AndRho por WhatsApp (todos los planes, con un cupo de avisos y comandos al mes)
 
 El número de AndRho es solo para hablar con AndRho (el dueño y su equipo) y
 para los avisos de AndRho a sus usuarios; nunca les escribe a compradores. Cada usuario vincula su
@@ -173,7 +175,7 @@ persona; fuera de eso, solo plantillas aprobadas por Meta. Por WhatsApp
 AndRho solo atiende lo de tu negocio en AndRho: a lo demás responde corto y
 lleva al panel.
 
-### Personal en obra (En órbita y Galaxy; tipo de negocio Construcción)
+### Personal en obra (todos los planes; tipo de negocio Construcción)
 
 Para constructoras y lugares de trabajo donde el personal no tiene
 computadora ni teléfono de la empresa. El dueño o un administrador registra

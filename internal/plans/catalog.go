@@ -63,13 +63,26 @@ type Capabilities struct {
 	Store    bool `json:"store"`
 	FullSite bool `json:"full_site"`
 	// Tareas de Creators al mes (sin contar la construcción del sitio).
+	// Since the 2026-12-24 catalog no plan includes them: they're the
+	// creator_task add-on (trabajo de personas, se paga aparte).
 	CreatorTasks int `json:"creator_tasks"`
-	// Soporte: "autoservicio" or "chat", plus horas en vivo al mes.
-	Support          string `json:"support"`
-	LiveSupportHours int    `json:"live_support_hours"`
+	// Soporte: "autoservicio" or "chat"; PrioritySupport answers first;
+	// LiveSupportMinutes of calls a month (LiveSupportHours, the old unit,
+	// stays for the add-ons sold by the hour).
+	Support            string `json:"support"`
+	PrioritySupport    bool   `json:"priority_support"`
+	LiveSupportHours   int    `json:"live_support_hours"`
+	LiveSupportMinutes int    `json:"live_support_minutes"`
 	// What the dashboard already gated by plan before this catalog existed.
 	Suggestions int `json:"suggestions"`  // sugerencias de AndRho al mes (-1 = ilimitadas)
 	ModuleLimit int `json:"module_limit"` // módulos del análisis que caben en el plan (-1 = todos)
+	// Capacity that sets the plans apart (2026-12-24, Propuesta_final.md):
+	// DigitalOrders: pedidos por WhatsApp y del live al mes; DTE: facturas
+	// FEL al mes; MigrationRows: filas de la migración inicial. Going over
+	// never blocks a sale (see Overage).
+	DigitalOrders int `json:"digital_orders"`
+	DTE           int `json:"dte"`
+	MigrationRows int `json:"migration_rows"`
 }
 
 // SEOLevel names the website capability for people ("" without a site).
@@ -95,27 +108,62 @@ type Plan struct {
 	Caps    Capabilities `json:"capabilities"`
 }
 
-// Catalog, in ascending order (todo.md C1). Suggestions and ModuleLimit for
-// base and plataforma are new (those plans didn't exist): 3/1 and 5/2.
+// Catalog, in ascending order. Since 2026-12-24 (Propuesta_final.md) all
+// the software is in every plan (users, modules, FEL, redes, venta en vivo,
+// pedidos, control por WhatsApp, personal en obra); plans differ in
+// capacity (sucursales, pedidos digitales, facturas) and what uses people
+// (Creators, sitio web, llamadas) is an add-on. Prices include IVA.
+// Plataforma merged into Base.
 var catalog = []Plan{
-	{ID: "base", Name: "Base", Label: "Simple", Price: 120, Tagline: "Tu negocio en un panel, sin complicarte.",
-		Caps: Capabilities{Branches: 1, Users: 1, Support: "autoservicio", Suggestions: 3, ModuleLimit: 1}},
-	{ID: "plataforma", Name: "Plataforma", Label: "Básico", Price: 349, Tagline: "Tus ventas y tus redes, en el mismo lugar.",
-		Caps: Capabilities{FEL: true, LiveSale: true, OwnNumber: true, Branches: 1, Users: 2, Social: true, SocialPosts: 20, Support: "chat", Suggestions: 5, ModuleLimit: 2}},
-	{ID: "despegue", Name: "Despegue", Label: "En crecimiento", Price: 750, Tagline: "Lo esencial para dejar de decidir a ciegas.",
-		Caps: Capabilities{FEL: true, LiveSale: true, OwnNumber: true, Branches: 3, Users: 6, Social: true, SocialPosts: Unlimited, WhatsApp: "avisos", CreatorTasks: 1, Support: "chat",
-			Suggestions: 10, ModuleLimit: 3}},
-	{ID: "en_orbita", Name: "En órbita", Label: "Pro", Price: 1200, Tagline: "Para crecer con cada área conectada.",
-		Caps: Capabilities{FEL: true, LiveSale: true, Branches: 6, Users: 15, Social: true, SocialPosts: Unlimited, WhatsApp: "control", WhatsAppCommands: 400, OwnNumber: true, Workforce: true, Website: true, Store: true,
-			CreatorTasks: 2, Support: "chat", LiveSupportHours: 1, Suggestions: 30, ModuleLimit: 6}},
-	{ID: "galaxy", Name: "Galaxy", Label: "Ilimitado", Price: 2990, Tagline: "Tu negocio completo. Nada se queda en tierra.",
-		Caps: Capabilities{FEL: true, LiveSale: true, Branches: Unlimited, Users: Unlimited, Social: true, SocialPosts: Unlimited, WhatsApp: "control", WhatsAppCommands: 1500, OwnNumber: true, ControlOwnNumber: true, Workforce: true,
-			Website: true, Store: true, FullSite: true, CreatorTasks: 4, Support: "chat", LiveSupportHours: 2,
-			Suggestions: Unlimited, ModuleLimit: Unlimited}},
+	{ID: "base", Name: "Base", Label: "Un local", Price: 249, Tagline: "Tu negocio completo, en un local.",
+		Caps: caps(1, 8, 30, 50, 100, 1000, 5, false, 0)},
+	{ID: "despegue", Name: "Despegue", Label: "En crecimiento", Price: 499, Tagline: "De 2 a 4 locales, o venta en línea todos los días.",
+		Caps: caps(3, 30, 100, 300, 250, 5000, 15, false, 0)},
+	{ID: "en_orbita", Name: "En órbita", Label: "Pro", Price: 899, Tagline: "Varios locales, cada uno con su encargado.",
+		Caps: caps(6, 90, 200, 1000, 500, 5000, 40, true, 0)},
+	{ID: "galaxy", Name: "Galaxy", Label: "Cadenas", Price: 1799, Tagline: "Tu cadena completa. Nada se queda en tierra.",
+		Caps: withOwnControl(caps(15, 200, 300, 3000, 1000, 5000, 100, true, 30))},
 }
 
+// caps is a plan's capabilities: what every plan has plus its capacity.
+func caps(branches, posts, commands, orders, dte, migration, suggestions int, priority bool, callMinutes int) Capabilities {
+	return Capabilities{
+		Branches: branches, Users: Unlimited, Social: true, SocialPosts: posts, FEL: true, LiveSale: true,
+		WhatsApp: "control", WhatsAppCommands: commands, OwnNumber: true, Workforce: true,
+		Support: "chat", PrioritySupport: priority, LiveSupportMinutes: callMinutes,
+		Suggestions: suggestions, ModuleLimit: Unlimited,
+		DigitalOrders: orders, DTE: dte, MigrationRows: migration,
+	}
+}
+
+// withOwnControl adds AndRho's control channel on the store's own number.
+func withOwnControl(c Capabilities) Capabilities {
+	c.ControlOwnNumber = true
+	return c
+}
+
+// AnnualMonths is what the yearly payment charges: 11 months for 12.
+const AnnualMonths = 11
+
+// Overage is what going over a capacity costs, the same on every plan
+// (quetzales, IVA included). Sales are never blocked: past GraceRatio (or
+// GraceHours) the extra is charged, and the capacity add-ons never add up
+// to more than the difference with the next plan (CalculateAddonPrice).
+type Overage struct {
+	DTECents      int `json:"dte_cents"`      // por factura FEL extra
+	OrdersPack    int `json:"orders_pack"`    // pedidos por paquete
+	OrdersPrice   int `json:"orders_price"`   // precio del paquete
+	CommandsPack  int `json:"commands_pack"`  // avisos o comandos por paquete
+	CommandsPrice int `json:"commands_price"` // precio del paquete
+	GracePercent  int `json:"grace_percent"`
+	GraceHours    int `json:"grace_hours"`
+}
+
+// Overages is the current overage price list.
+var Overages = Overage{DTECents: 25, OrdersPack: 100, OrdersPrice: 99, CommandsPack: 100, CommandsPrice: 25, GracePercent: 10, GraceHours: 72}
+
 // legacy maps plan ids used before this catalog to their catalog id.
-var legacy = map[string]string{"galactico": "galaxy"}
+var legacy = map[string]string{"galactico": "galaxy", "plataforma": "base"}
 
 // Normalize returns the catalog id for id (trimmed, lower-case, legacy ids
 // mapped), or "" when it isn't a plan.
@@ -135,9 +183,6 @@ var index = map[string]int{}
 func init() {
 	for i, p := range catalog {
 		index[p.ID] = i
-	}
-	for i := range steps {
-		priceStep(&steps[i])
 	}
 }
 
@@ -188,33 +233,51 @@ func Rank(id string) int {
 }
 
 // Includes is what a plan includes, in words, for the plan cards ("lista de
-// lo incluido"). Built from the capabilities, never written per plan.
+// lo incluido"). Built from the capabilities, never written per plan:
+// capacity first (what changes between plans), then the software.
 func Includes(p Plan) []string {
 	c := p.Caps
 	count := func(n int, one, many string) string {
 		if n == Unlimited {
-			return many + " ilimitados"
+			return strings.ToUpper(many[:1]) + many[1:] + " ilimitados"
 		}
 		if n == 1 {
 			return "1 " + one
 		}
-		return fmt.Sprintf("%d %s", n, many)
+		return thousands(n) + " " + many
 	}
 	out := []string{
-		strings.Replace(count(c.Branches, "sucursal", "sucursales"), "sucursales ilimitados", "Sucursales ilimitadas", 1),
-		count(c.Users, "usuario", "usuarios"),
+		strings.Replace(count(c.Branches, "sucursal", "sucursales"), "Sucursales ilimitados", "Sucursales ilimitadas", 1),
 	}
-	if c.Users == Unlimited {
-		out[1] = "Usuarios ilimitados"
+	if c.DigitalOrders != 0 {
+		out = append(out, count(c.DigitalOrders, "pedido digital al mes", "pedidos digitales al mes (WhatsApp y en vivo)"))
 	}
 	if c.FEL {
-		out = append(out, "Factura electrónica FEL")
+		if c.DTE > 0 {
+			out = append(out, thousands(c.DTE)+" facturas FEL al mes")
+		} else {
+			out = append(out, "Factura electrónica FEL")
+		}
+	}
+	if c.Users == Unlimited {
+		out = append(out, "Usuarios ilimitados")
+	} else {
+		out = append(out, count(c.Users, "usuario", "usuarios"))
+	}
+	if c.ModuleLimit == Unlimited {
+		out = append(out, "Todo el ERP: inventario, punto de venta, compras, finanzas, planilla, agenda y CRM")
 	}
 	if c.Social {
-		out = append(out, "Facebook e Instagram")
+		if c.SocialPosts == Unlimited {
+			out = append(out, "Facebook e Instagram: publicaciones ilimitadas")
+		} else if c.SocialPosts > 0 {
+			out = append(out, fmt.Sprintf("Facebook e Instagram: %s publicaciones al mes", thousands(c.SocialPosts)))
+		} else {
+			out = append(out, "Facebook e Instagram")
+		}
 	}
 	if c.LiveSale {
-		out = append(out, "Venta en vivo: aparta, confirma por Messenger y arma tus envíos")
+		out = append(out, "Venta en vivo y pedidos por WhatsApp")
 	}
 	if c.OwnNumber {
 		out = append(out, "Tu propio WhatsApp: tus compradores ven tu nombre y tu número")
@@ -223,9 +286,9 @@ func Includes(p Plan) []string {
 	case "avisos":
 		out = append(out, "WhatsApp: avisos y reportes")
 	case "control":
-		line := fmt.Sprintf("WhatsApp: control total, %s comandos al mes", thousands(c.WhatsAppCommands))
+		line := fmt.Sprintf("AndRho por WhatsApp: %s avisos y comandos al mes", thousands(c.WhatsAppCommands))
 		if c.ControlOwnNumber {
-			line += " y AndRho en tu propio número"
+			line += ", también en tu propio número"
 		}
 		out = append(out, line)
 	}
@@ -245,8 +308,17 @@ func Includes(p Plan) []string {
 	} else {
 		out = append(out, fmt.Sprintf("%d sugerencias de AndRho al mes", c.Suggestions))
 	}
+	if c.MigrationRows > 0 {
+		out = append(out, fmt.Sprintf("Migración de tus datos: hasta %s filas", thousands(c.MigrationRows)))
+	}
 	support := map[string]string{"autoservicio": "Soporte: autoservicio", "chat": "Soporte por chat"}[c.Support]
-	if c.LiveSupportHours > 0 {
+	if c.PrioritySupport {
+		support += " con prioridad"
+	}
+	switch {
+	case c.LiveSupportMinutes > 0:
+		support += fmt.Sprintf(" y %d min de llamada al mes", c.LiveSupportMinutes)
+	case c.LiveSupportHours > 0:
 		support += fmt.Sprintf(" + %d h en vivo", c.LiveSupportHours)
 	}
 	return append(out, support)
@@ -255,10 +327,10 @@ func Includes(p Plan) []string {
 // thousands formats 1500 as "1,500" (the catalog's style).
 func thousands(n int) string {
 	s := fmt.Sprint(n)
-	if len(s) <= 3 {
+	if len(s) <= 3 || n < 0 {
 		return s
 	}
-	return s[:len(s)-3] + "," + s[len(s)-3:]
+	return thousands(n/1000) + "," + s[len(s)-3:]
 }
 
 // FormatQ formats quetzales as the catalog does ("Q1,200").
