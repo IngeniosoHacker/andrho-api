@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -19,6 +20,7 @@ import (
 	"github.com/IngeniosoHacker/andrho-api/internal/brand"
 	"github.com/IngeniosoHacker/andrho-api/internal/business"
 	"github.com/IngeniosoHacker/andrho-api/internal/db"
+	"github.com/IngeniosoHacker/andrho-api/internal/discounts"
 	"github.com/IngeniosoHacker/andrho-api/internal/plans"
 	"github.com/IngeniosoHacker/andrho-api/internal/provision"
 	"github.com/IngeniosoHacker/andrho-api/internal/recommend"
@@ -61,38 +63,13 @@ type registerRequest struct {
 	// (tengo | crear | despues …); the files go to /account/assets after.
 	Kit       *brand.Kit        `json:"kit"`
 	Provision provision.Request `json:"provision"`
-	// The landing's minigame result, when the visitor came from "Reclamar
-	// mi X%" (signup.html?descuento=…&destruidos=…&partida=…).
-	Discount *struct {
-		Percent   int    `json:"percent"`
-		Destroyed int    `json:"destroyed"`
-		Code      string `json:"code"`
-		SessionID string `json:"session_id"`
-	} `json:"discount"`
+	// A discount code (internal/discounts), checked again here: the price
+	// the browser showed is never trusted.
+	DiscountCode string `json:"discount_code"`
 	VisitorID string `json:"visitor_id"` // the web tracker's _atrk_vid
 }
 
-var (
-	discountCodeRe = regexp.MustCompile(`^ANDRHO-(\d{1,2})-[A-Z0-9]{6}$`)
-	opaqueIDRe     = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
-)
-
-// gameDiscount is the minigame's tier for a number of destroyed asteroids
-// (web/src/lib/discountTiers.js): 5-14 → 5%, 15-29 → 10%, 30-49 → 15%,
-// 50+ → 20%.
-func gameDiscount(destroyed int) int {
-	switch {
-	case destroyed >= 50:
-		return 20
-	case destroyed >= 30:
-		return 15
-	case destroyed >= 15:
-		return 10
-	case destroyed >= 5:
-		return 5
-	}
-	return 0
-}
+var opaqueIDRe = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
 
 var logoRe = regexp.MustCompile(`^data:(image/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$`)
 
@@ -185,14 +162,21 @@ func (h *Handler) Register(c *gin.Context) {
 		logoType, logo = m[1], data
 	}
 
-	// A claim whose percent doesn't match its count (or a malformed code) is
-	// dropped, not an error: the account still gets created.
-	var discountPercent int
-	var discountCode, gameSession string
-	if d := req.Discount; d != nil {
-		m := discountCodeRe.FindStringSubmatch(d.Code)
-		if p := gameDiscount(d.Destroyed); p > 0 && p == d.Percent && m != nil && m[1] == strconv.Itoa(p) && opaqueIDRe.MatchString(d.SessionID) {
-			discountPercent, discountCode, gameSession = p, d.Code, d.SessionID
+	// A discount code that doesn't apply stops the signup with the reason
+	// (the signup checked it on /plans/quote, so this is a race or a
+	// hand-made request). It's redeemed once the account exists.
+	discountCode := discounts.Normalize(req.DiscountCode)
+	if discountCode != "" {
+		code, err := db.GetDiscountCode(c.Request.Context(), h.Accounts, discountCode)
+		if errors.Is(err, db.ErrNotFound) {
+			err = discounts.ErrNotFound
+		}
+		if err == nil {
+			err = code.CanRedeem(planID, time.Now())
+		}
+		if err != nil {
+			respondError(c, http.StatusBadRequest, discounts.Message(err))
+			return
 		}
 	}
 	visitorID := ""
@@ -238,7 +222,7 @@ func (h *Handler) Register(c *gin.Context) {
 		AccountID: acc.ID, Setup: req.Setup, Answers: answers, Description: req.Description, Modules: modules,
 		Phone: strings.TrimSpace(req.Phone), BrandEssence: req.Brand.Essence, BrandHelp: req.Brand.Help,
 		LogoType: logoType, Logo: logo, Kit: kitRaw,
-		DiscountPercent: discountPercent, DiscountCode: discountCode, GameSessionID: gameSession, VisitorID: visitorID,
+		VisitorID: visitorID,
 	}
 	if err := db.SaveAccountSetup(ctx, h.Accounts, setup); err != nil {
 		_ = db.DeleteAccount(ctx, h.Accounts, acc.ID)
@@ -263,6 +247,21 @@ func (h *Handler) Register(c *gin.Context) {
 		_ = db.DeleteAccount(ctx, h.Accounts, acc.ID)
 		respondError(c, http.StatusPaymentRequired, "no pudimos completar el pago")
 		return
+	}
+	var discount *discounts.Applied
+	if discountCode != "" {
+		code, err := db.RedeemDiscount(ctx, h.Accounts, acc.ID, discountCode, checkout.Quote.Plan, "", time.Now())
+		if err != nil {
+			_ = db.DeleteAccount(ctx, h.Accounts, acc.ID)
+			respondError(c, http.StatusBadRequest, discounts.Message(err))
+			return
+		}
+		a := discounts.Apply(code, checkout.Quote.Total, checkout.Quote.SetupTotal)
+		discount = &a
+		if a.Free {
+			_ = db.SetComped(ctx, h.Accounts, acc.ID, true)
+			checkout.Status = "comped"
+		}
 	}
 
 	// The ERP always (with the Odoo modules these modules need), and meta,
@@ -293,6 +292,7 @@ func (h *Handler) Register(c *gin.Context) {
 	}
 	jobs, err := h.Provision.Plan(ctx, pacc, pr, brief)
 	if err != nil {
+		_ = db.ReleaseDiscount(ctx, h.Accounts, acc.ID)
 		_ = db.DeleteAccount(ctx, h.Accounts, acc.ID)
 		respondError(c, http.StatusBadRequest, "revisa el número de WhatsApp")
 		return
@@ -320,14 +320,14 @@ func (h *Handler) Register(c *gin.Context) {
 		return
 	}
 	_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), acc.ID, &user.ID, "account_created",
-		"Cuenta creada con el paquete "+req.Plan+" ("+req.Setup+"), "+plans.FormatQ(checkout.Quote.Total)+" al mes")
+		"Cuenta creada con el paquete "+req.Plan+" ("+req.Setup+"), "+plans.FormatQ(checkout.Quote.Total)+" al mes"+discountNote(discount))
 	h.Provision.RunAll(pacc, jobs)
 
 	c.JSON(http.StatusCreated, gin.H{
 		"access_token": tokens.AccessToken, "refresh_token": tokens.RefreshToken,
 		"account": acc.ToPublic(), "plan": acc.Plan, "modules": modules, "provisioning": jobs, "business_type": businessType,
-		"discount": gin.H{"percent": discountPercent, "code": discountCode},
-		"checkout": gin.H{"quote": checkout.Quote, "billing_status": checkout.Status, "payment_skipped": checkout.Charge.Skipped},
+		"discount": discount,
+		"checkout": gin.H{"quote": checkout.Quote, "billing_status": checkout.Status, "payment_skipped": checkout.Charge.Skipped && checkout.Status != "comped"},
 		"site":     site,
 		"kit":      kit,
 	})
@@ -398,4 +398,12 @@ func siteOf(businessType string) *business.Site {
 		return &p.Site
 	}
 	return nil
+}
+
+// discountNote is what the account_created event adds for a code.
+func discountNote(d *discounts.Applied) string {
+	if d == nil {
+		return ""
+	}
+	return ", con el código " + d.Code + " (" + d.Label + ")"
 }

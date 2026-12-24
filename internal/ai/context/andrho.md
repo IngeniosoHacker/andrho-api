@@ -53,8 +53,8 @@ estructurados. Nunca inventa cifras ni promete resultados.
 - Landing con las secciones Relájate, Cómo funciona (Unifica, Analiza,
   Entiende), IA con criterio, Adapta a tu operación, Todo en una cuenta (sitio
   web, redes sociales, ERP con Odoo, hardware), Que no te deje la nave,
-  Creators, un minijuego de asteroides que da descuentos (5 a 20 % por un año)
-  y preguntas frecuentes.
+  Creators, un minijuego de asteroides (solo por diversión: ya no da
+  descuentos) y preguntas frecuentes.
 - Artículos sobre tecnología para negocios y páginas "Software para" cada giro
   (restaurantes, tiendas, emprendedores, ventas en línea, clínicas,
   distribuidoras).
@@ -73,6 +73,15 @@ En ambos: preguntas, luego la marca (esencia y logo, o pedir que AndRho la
 proponga), luego la sugerencia (tres paquetes y sus módulos, que se pueden
 desmarcar) y por último el pase de abordaje (nombre, empresa, correo,
 contraseña, WhatsApp). Al crear la cuenta se aprovisiona lo que haga falta.
+
+En la pantalla del paquete se puede escribir un **código de descuento** (o
+llegar con `?codigo=` en el enlace). Los códigos los crea el equipo de AndRho:
+un porcentaje o un monto menos al mes, el primer mes, varios meses o siempre,
+para todos los planes o algunos, y opcionalmente también la construcción del
+sitio web. Un código del 100 % para siempre deja la cuenta sin costo
+("comped"); se usa para las empresas de prueba. Hoy todavía no se cobra:
+las cuentas se crean sin pago y el cobro con tarjeta (Recurrente) viene
+después, recibiendo solo el monto final.
 
 ### Lo que se aprovisiona al registrarse
 
@@ -181,6 +190,15 @@ AndRho siempre confirma antes de guardar y nunca inventa datos que el
 mensaje no dice. Las fotos solo se guardan en el ERP del cliente y se borran
 cuando el trabajador se da de baja. El panel (Personal) muestra el personal
 por obra, las cuadrillas, dónde están y quién reportó cada cosa y cuándo.
+
+### Equipo de AndRho (staff admin)
+
+La cuenta propia de AndRho ve, además del panel normal: Métricas AndRho,
+**Clientes AndRho** (todas las cuentas con búsqueda y filtros; el detalle de
+cada una: lo que compró, su código, lo que contó al registrarse, sitio,
+conexiones, equipo, lo que se le prepara y su actividad), **Códigos de
+descuento** (crearlos, apagarlos y ver quién los usa; aplicar o quitar uno a
+un cliente desde su detalle) y Tokens Usage.
 
 ### Creators
 

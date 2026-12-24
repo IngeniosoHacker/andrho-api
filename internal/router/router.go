@@ -294,6 +294,16 @@ func New(h *handlers.Handler) *gin.Engine {
 		adminGroup.POST("/tokens", h.ImportTokens)
 		adminGroup.POST("/accounts/:site_id/erp", h.AdminProvisionERP)
 		adminGroup.GET("/billing/skipped", h.AdminPaymentSkipped)
+		// AndRho's customers and its discount codes (dashboard: "Clientes
+		// AndRho", "Códigos de descuento").
+		adminGroup.GET("/accounts", h.AdminListClients)
+		adminGroup.GET("/accounts/:site_id", h.AdminGetClient)
+		adminGroup.PUT("/accounts/:site_id/discount", h.AdminApplyDiscount)
+		adminGroup.DELETE("/accounts/:site_id/discount", h.AdminRemoveDiscount)
+		adminGroup.GET("/discounts", h.AdminListDiscounts)
+		adminGroup.POST("/discounts", h.AdminCreateDiscount)
+		adminGroup.GET("/discounts/:code", h.AdminGetDiscount)
+		adminGroup.PATCH("/discounts/:code", h.AdminUpdateDiscount)
 	}
 	creatorsGroup := r.Group("/creators")
 	creatorsGroup.Use(requireAuth, h.RequireStaff("creator"))

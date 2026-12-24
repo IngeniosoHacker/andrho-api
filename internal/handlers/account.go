@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/IngeniosoHacker/andrho-api/internal/db"
+	"github.com/IngeniosoHacker/andrho-api/internal/discounts"
 	"github.com/IngeniosoHacker/andrho-api/internal/plans"
 )
 
@@ -26,6 +27,9 @@ type planResponse struct {
 	Plan            string             `json:"plan"`
 	Capabilities    plans.Capabilities `json:"capabilities"`
 	SuggestionQuota suggestionQuota `json:"suggestions_quota"`
+	// Discount: the account's discount code applied to what it pays (GET
+	// /account/plan only).
+	Discount *discounts.Applied `json:"discount,omitempty"`
 }
 
 func (h *Handler) planResponseFor(c *gin.Context, accountID, plan string) (planResponse, error) {
@@ -68,6 +72,7 @@ func (h *Handler) GetPlan(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "internal error")
 		return
 	}
+	_, resp.Discount = h.accountDiscount(c.Request.Context(), acc.ID)
 	c.JSON(http.StatusOK, resp)
 }
 

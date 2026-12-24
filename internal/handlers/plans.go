@@ -43,6 +43,8 @@ type quoteRequest struct {
 	// Needs: the analysis' modules (most needed first), to order the
 	// next plan's features.
 	Needs []string `json:"needs"`
+	// Code: a discount code (internal/discounts) to price with.
+	Code string `json:"code"`
 }
 
 // Quote handles POST /plans/quote, the step after picking a plan: what the
@@ -70,8 +72,18 @@ func (h *Handler) Quote(c *gin.Context) {
 		v := viewOf(*next)
 		nextView = &v
 	}
+	resp := gin.H{"plan": viewOf(p), "next_plan": nextView, "features": features, "quote": q, "site_options": plans.SiteOptions(p.ID)}
+	// A discount code: the price with it, or why it doesn't apply (still
+	// 200: the rest of the quote is fine).
+	if strings.TrimSpace(req.Code) != "" {
+		if applied, msg := h.previewDiscount(c.Request.Context(), req.Code, p.ID, q.Total, q.SetupTotal); applied != nil {
+			resp["discount"] = applied
+		} else {
+			resp["discount_error"] = msg
+		}
+	}
 	// The website: what the plan includes and what it can buy (once + monthly).
-	c.JSON(http.StatusOK, gin.H{"plan": viewOf(p), "next_plan": nextView, "features": features, "quote": q, "site_options": plans.SiteOptions(p.ID)})
+	c.JSON(http.StatusOK, resp)
 }
 
 // quoteError says in Spanish what's wrong with a selection.
