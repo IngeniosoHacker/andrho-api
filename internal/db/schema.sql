@@ -421,7 +421,7 @@ CREATE TABLE IF NOT EXISTS account_plan (
   addons_total     INTEGER NOT NULL DEFAULT 0,
   total            INTEGER NOT NULL DEFAULT 0,
   currency         TEXT NOT NULL DEFAULT 'GTQ',
-  billing_status   TEXT NOT NULL DEFAULT 'pending_payment', -- pending_payment | active | failed
+  billing_status   TEXT NOT NULL DEFAULT 'pending_payment', -- pending_payment | active | failed | comped (free: a 100% code)
   payment_skipped  BOOLEAN NOT NULL DEFAULT false,
   payment_provider TEXT NOT NULL DEFAULT '',
   payment_ref      TEXT NOT NULL DEFAULT '',
@@ -854,3 +854,42 @@ CREATE TABLE IF NOT EXISTS wa_sale_posts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_wa_sale_posts_account ON wa_sale_posts (account_id, created_at);
+
+-- AndRho's own discount codes (internal/discounts): for test companies (a
+-- 100% code) and promotions. Managed by staff admins in the dashboard
+-- (/admin/discounts); the payment provider never sees them, only the final
+-- amount (recurrente-suscripciones.md).
+--   kind: percent | amount (quetzales)    duration: once | repeating | forever
+--   periods: how many monthly charges carry it (repeating; once = 1)
+--   plans: the plans it covers ('{}' = all)
+--   max_redemptions: 0 = no limit; redeemed counts every use
+CREATE TABLE IF NOT EXISTS discount_codes (
+  code             TEXT PRIMARY KEY,
+  kind             TEXT NOT NULL,
+  value            INTEGER NOT NULL,
+  duration         TEXT NOT NULL DEFAULT 'forever',
+  periods          INTEGER NOT NULL DEFAULT 0,
+  plans            TEXT[] NOT NULL DEFAULT '{}',
+  applies_to_setup BOOLEAN NOT NULL DEFAULT false,
+  max_redemptions  INTEGER NOT NULL DEFAULT 0,
+  redeemed         INTEGER NOT NULL DEFAULT 0,
+  starts_at        TIMESTAMPTZ,
+  expires_at       TIMESTAMPTZ,
+  active           BOOLEAN NOT NULL DEFAULT true,
+  note             TEXT NOT NULL DEFAULT '',
+  created_by       UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- The code an account has (one at a time). periods_left counts the monthly
+-- charges still discounted (repeating/once; billing decrements it once
+-- payments exist); applied_by is the staff member who applied it from the
+-- dashboard (NULL: the customer typed it at signup).
+CREATE TABLE IF NOT EXISTS discount_redemptions (
+  account_id   UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  code         TEXT NOT NULL REFERENCES discount_codes(code),
+  periods_left INTEGER NOT NULL DEFAULT 0,
+  applied_by   UUID REFERENCES users(id) ON DELETE SET NULL,
+  redeemed_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_discount_redemptions_code ON discount_redemptions (code);
