@@ -27,15 +27,17 @@ type AccountPlan struct {
 	PaymentRef      string          `json:"-"`
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
+	// Interval: month | year (pays plans.AnnualMonths months at once).
+	Interval string `json:"billing_interval"`
 }
 
 const accountPlanCols = `account_id, plan, addons, base_price, addons_total, total, currency, billing_status,
-  payment_skipped, payment_provider, payment_ref, created_at, updated_at, setup_total`
+  payment_skipped, payment_provider, payment_ref, created_at, updated_at, setup_total, billing_interval`
 
 func scanAccountPlan(row pgx.Row) (AccountPlan, error) {
 	var p AccountPlan
 	err := row.Scan(&p.AccountID, &p.Plan, &p.Addons, &p.BasePrice, &p.AddonsTotal, &p.Total, &p.Currency, &p.BillingStatus,
-		&p.PaymentSkipped, &p.PaymentProvider, &p.PaymentRef, &p.CreatedAt, &p.UpdatedAt, &p.SetupTotal)
+		&p.PaymentSkipped, &p.PaymentProvider, &p.PaymentRef, &p.CreatedAt, &p.UpdatedAt, &p.SetupTotal, &p.Interval)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -50,17 +52,20 @@ func SaveAccountPlan(ctx context.Context, pool *pgxpool.Pool, p AccountPlan) err
 	if p.Currency == "" {
 		p.Currency = "GTQ"
 	}
+	if p.Interval != "year" {
+		p.Interval = "month"
+	}
 	_, err := pool.Exec(ctx,
 		`INSERT INTO account_plan (account_id, plan, addons, base_price, addons_total, total, currency, billing_status,
-		   payment_skipped, payment_provider, payment_ref, setup_total)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		   payment_skipped, payment_provider, payment_ref, setup_total, billing_interval)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		 ON CONFLICT (account_id) DO UPDATE SET plan = EXCLUDED.plan, addons = EXCLUDED.addons, base_price = EXCLUDED.base_price,
 		   addons_total = EXCLUDED.addons_total, total = EXCLUDED.total, currency = EXCLUDED.currency,
 		   billing_status = EXCLUDED.billing_status, payment_skipped = EXCLUDED.payment_skipped,
 		   payment_provider = EXCLUDED.payment_provider, payment_ref = EXCLUDED.payment_ref,
-		   setup_total = EXCLUDED.setup_total, updated_at = now()`,
+		   setup_total = EXCLUDED.setup_total, billing_interval = EXCLUDED.billing_interval, updated_at = now()`,
 		p.AccountID, p.Plan, p.Addons, p.BasePrice, p.AddonsTotal, p.Total, p.Currency, p.BillingStatus,
-		p.PaymentSkipped, p.PaymentProvider, p.PaymentRef, p.SetupTotal)
+		p.PaymentSkipped, p.PaymentProvider, p.PaymentRef, p.SetupTotal, p.Interval)
 	if err != nil {
 		return fmt.Errorf("db: save account plan: %w", err)
 	}
@@ -83,6 +88,31 @@ func SetAccountPlanPlan(ctx context.Context, pool *pgxpool.Pool, accountID, plan
 		return fmt.Errorf("db: set account plan: %w", err)
 	}
 	return nil
+}
+
+// ListUnpaidAccountPlans returns the purchases not paid yet (pending or
+// failed): the ones a catalog change reprices.
+func ListUnpaidAccountPlans(ctx context.Context, pool *pgxpool.Pool) ([]AccountPlan, error) {
+	rows, err := pool.Query(ctx, `SELECT `+accountPlanCols+` FROM account_plan WHERE billing_status IN ('pending_payment', 'failed')`)
+	if err != nil {
+		return nil, fmt.Errorf("db: list unpaid plans: %w", err)
+	}
+	defer rows.Close()
+	out := []AccountPlan{}
+	for rows.Next() {
+		p, err := scanAccountPlan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// SetBillingInterval records whether the account pays monthly or yearly.
+func SetBillingInterval(ctx context.Context, pool *pgxpool.Pool, accountID, interval string) error {
+	_, err := pool.Exec(ctx, `UPDATE account_plan SET billing_interval = $2, updated_at = now() WHERE account_id = $1`, accountID, interval)
+	return err
 }
 
 // PaymentSkippedAccount is one account created without paying.

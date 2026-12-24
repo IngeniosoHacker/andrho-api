@@ -7,315 +7,166 @@ import (
 	"testing"
 )
 
-// Every row of the table in todo.md C3: step, feature, weight and price
-// (the website rows left the table for site.go; their weight is Reserved).
-func TestAddonTableMatchesC3(t *testing.T) {
-	want := []struct {
-		from, feature string
-		weight        float64
-		price         int
-	}{
-		{"base", "usuario_extra", 1, 60},
-		{"base", "facebook_instagram", 3, 180},
-		{"base", "soporte_chat", 1, 60},
-		{"plataforma", "sucursal_extra", 1, 50},
-		{"plataforma", "usuario_extra", 0.5, 25},
-		{"plataforma", "whatsapp_avisos", 2, 100},
-		{"plataforma", "creator_task", 3, 150},
-		{"despegue", "sucursal_extra", 0.5, 30},
-		{"despegue", "usuario_extra", 0.25, 15},
-		{"despegue", "whatsapp_control", 3, 160},
-		{"despegue", "creator_task", 2.5, 130},
-		{"despegue", "soporte_vivo", 1, 55},
-		{"en_orbita", "sucursales_ilimitadas", 2, 295},
-		{"en_orbita", "usuarios_ilimitados", 2, 295},
-		{"en_orbita", "whatsapp_propio", 4, 585},
-		{"en_orbita", "creator_task", 4, 585},
-		{"en_orbita", "soporte_vivo", 1, 150},
-	}
-	n := 0
-	for _, s := range steps {
-		n += len(s.Addons)
-	}
-	if n != len(want) {
-		t.Fatalf("catalog has %d add-ons, table %d", n, len(want))
-	}
-	for _, w := range want {
-		var got *Addon
-		for _, a := range Addons(w.from) {
-			if a.FeatureID == w.feature {
-				a := a
-				got = &a
-			}
-		}
-		if got == nil {
-			t.Errorf("%s: %s missing", w.from, w.feature)
-			continue
-		}
-		if got.WeightValue() != w.weight || got.Price != w.price {
-			t.Errorf("%s %s: weight %v price Q%d, want %v Q%d", w.from, w.feature, got.WeightValue(), got.Price, w.weight, w.price)
-		}
-	}
-}
-
-func TestCatalogC1(t *testing.T) {
+// The catalog of Propuesta_final.md (2026-12-24).
+func TestCatalog(t *testing.T) {
 	want := map[string]struct {
-		price, branches, users, tasks int
+		price, branches, orders, dte, sugg, posts, cmds int
 	}{
-		"base": {120, 1, 1, 0}, "plataforma": {349, 1, 2, 0}, "despegue": {750, 3, 6, 1},
-		"en_orbita": {1200, 6, 15, 2}, "galaxy": {2990, Unlimited, Unlimited, 4},
+		"base":      {249, 1, 50, 100, 5, 8, 30},
+		"despegue":  {499, 3, 300, 250, 15, 30, 100},
+		"en_orbita": {899, 6, 1000, 500, 40, 90, 200},
+		"galaxy":    {1799, 15, 3000, 1000, 100, 200, 300},
+	}
+	if got := IDs(); !slices.Equal(got, []string{"base", "despegue", "en_orbita", "galaxy"}) {
+		t.Fatalf("ids %v", got)
 	}
 	for id, w := range want {
 		p, ok := Get(id)
-		if !ok || p.Price != w.price || p.Caps.Branches != w.branches || p.Caps.Users != w.users || p.Caps.CreatorTasks != w.tasks {
+		c := p.Caps
+		if !ok || p.Price != w.price || c.Branches != w.branches || c.DigitalOrders != w.orders || c.DTE != w.dte ||
+			c.Suggestions != w.sugg || c.SocialPosts != w.posts || c.WhatsAppCommands != w.cmds {
 			t.Errorf("%s: %+v", id, p)
 		}
+		// The software is in every plan.
+		if c.Users != Unlimited || c.ModuleLimit != Unlimited || !c.FEL || !c.Social || !c.LiveSale || !c.OwnNumber ||
+			c.WhatsApp != "control" || !c.Workforce || c.CreatorTasks != 0 || c.Website {
+			t.Errorf("%s software: %+v", id, c)
+		}
 	}
-	if Normalize("galactico") != "galaxy" || Normalize(" Despegue ") != "despegue" || Normalize("nada") != "" {
+	if Normalize("plataforma") != "base" || Normalize("galactico") != "galaxy" || Normalize(" Despegue ") != "despegue" || Normalize("nada") != "" {
 		t.Fatal("normalize")
 	}
-	if MustGet("galaxy").Caps.SEOLevel() != "completo" || MustGet("en_orbita").Caps.SEOLevel() != "tienda" ||
-		MustGet("despegue").Caps.SEOLevel() != "" || MustGet("plataforma").Caps.SEOLevel() != "" {
-		t.Fatal("seo levels")
+	if !MustGet("galaxy").Caps.ControlOwnNumber || MustGet("en_orbita").Caps.ControlOwnNumber {
+		t.Fatal("control on own number is Galaxy's")
+	}
+	if MustGet("galaxy").Caps.LiveSupportMinutes != 30 || !MustGet("en_orbita").Caps.PrioritySupport || MustGet("despegue").Caps.PrioritySupport {
+		t.Fatal("support")
 	}
 }
 
-func TestAddonPriceRounding(t *testing.T) {
-	// Exact multiples stay (130), anything above rounds up to the next Q5.
-	if AddonPrice(450, 10, 45) != 130 || AddonPrice(450, 2, 45) != 30 || AddonPrice(1790, 8, 64) != 295 {
-		t.Fatal("rounding")
-	}
-}
-
-func TestCalculateAddonPrice(t *testing.T) {
-	q, err := CalculateAddonPrice("plataforma", []Selection{{FeatureID: "whatsapp_avisos"}, {FeatureID: "usuario_extra", Qty: 2}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if q.BasePrice != 349 || q.AddonsTotal != 150 || q.Total != 499 || q.NextPlan != "despegue" || q.NextPlanPrice != 750 || q.UpgradeIsCheaper || q.SetupTotal != 0 {
-		t.Fatalf("%+v", q)
-	}
-	if len(q.Addons) != 2 || q.Addons[1].FeatureID != "usuario_extra" || q.Addons[1].Qty != 2 || q.Addons[1].Price != 50 {
-		t.Fatalf("lines %+v", q.Addons)
-	}
-
-	// Nothing selected: the plan alone, upgrading isn't cheaper.
-	q, _ = CalculateAddonPrice("base", nil)
-	if q.Total != 120 || q.AddonsTotal != 0 || q.UpgradeIsCheaper {
-		t.Fatalf("empty %+v", q)
-	}
-}
-
-func TestUpgradeIsCheaperBothWays(t *testing.T) {
-	// Despegue + WhatsApp control + Creator + soporte = 750+160+130+55 = 1095 < 1200.
-	q, err := CalculateAddonPrice("despegue", []Selection{{FeatureID: "whatsapp_control"}, {FeatureID: "creator_task"}, {FeatureID: "soporte_vivo"}})
-	if err != nil || q.Total != 1095 || q.UpgradeIsCheaper {
-		t.Fatalf("%+v %v", q, err)
-	}
-	// + 9 users (135) = 1230 ≥ 1200.
-	q, _ = CalculateAddonPrice("despegue", []Selection{{FeatureID: "whatsapp_control"}, {FeatureID: "creator_task"}, {FeatureID: "soporte_vivo"}, {FeatureID: "usuario_extra", Qty: 9}})
-	if q.Total != 1230 || !q.UpgradeIsCheaper {
-		t.Fatalf("%+v", q)
-	}
-	// The site's upkeep doesn't make moving up "cheaper": En órbita includes it, but it isn't a step add-on.
-	q, _ = CalculateAddonPrice("despegue", []Selection{{FeatureID: "whatsapp_control"}, {FeatureID: "sitio_pro"}})
-	if q.UpgradeIsCheaper || q.Total != 750+160+150 {
-		t.Fatalf("site %+v", q)
-	}
-	// Exactly the next price counts as cheaper (>=): base + all three = 120+300 = 420 ≥ 349.
-	q, _ = CalculateAddonPrice("base", []Selection{{FeatureID: "usuario_extra"}, {FeatureID: "facebook_instagram"}, {FeatureID: "soporte_chat"}})
-	if !q.UpgradeIsCheaper {
-		t.Fatalf("%+v", q)
-	}
-	// Buying every add-on of every step separately is always dearer than the next plan.
-	for _, s := range steps {
-		sel := []Selection{}
-		for _, a := range s.Addons {
-			sel = append(sel, Selection{FeatureID: a.FeatureID, Qty: a.MaxQty})
+func TestAddonsSameOnEveryPlan(t *testing.T) {
+	prices := map[string]int{"sucursal_extra": 149, "pedidos_extra": 99, "comandos_extra": 25, "creator_task": 399, "soporte_llamada": 175}
+	for _, id := range IDs() {
+		list := Addons(id)
+		if len(list) != len(prices) {
+			t.Fatalf("%s: %d add-ons", id, len(list))
 		}
-		q, err := CalculateAddonPrice(s.From, sel)
-		if err != nil || !q.UpgradeIsCheaper {
-			t.Errorf("%s all add-ons: %+v %v", s.From, q, err)
-		}
-	}
-}
-
-func TestQuantityCaps(t *testing.T) {
-	if _, err := CalculateAddonPrice("despegue", []Selection{{FeatureID: "usuario_extra", Qty: 9}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := CalculateAddonPrice("despegue", []Selection{{FeatureID: "usuario_extra", Qty: 10}}); !errors.Is(err, ErrQty) {
-		t.Fatalf("10 users: %v", err)
-	}
-	// Repeating a feature adds up against the same cap.
-	if _, err := CalculateAddonPrice("plataforma", []Selection{{FeatureID: "sucursal_extra"}, {FeatureID: "sucursal_extra", Qty: 2}}); !errors.Is(err, ErrQty) {
-		t.Fatalf("3 branches: %v", err)
-	}
-	if _, err := CalculateAddonPrice("plataforma", []Selection{{FeatureID: "sucursal_extra", Qty: -1}}); !errors.Is(err, ErrQty) {
-		t.Fatalf("negative: %v", err)
-	}
-	// A yes/no feature can't be bought twice.
-	if _, err := CalculateAddonPrice("base", []Selection{{FeatureID: "facebook_instagram", Qty: 2}}); !errors.Is(err, ErrQty) {
-		t.Fatalf("twice: %v", err)
-	}
-}
-
-func TestOnlyNextPlanAddons(t *testing.T) {
-	// WhatsApp control is two plans above Plataforma.
-	if _, err := CalculateAddonPrice("plataforma", []Selection{{FeatureID: "whatsapp_control"}}); !errors.Is(err, ErrNotOffered) {
-		t.Fatalf("got %v", err)
-	}
-	if _, err := CalculateAddonPrice("nada", nil); !errors.Is(err, ErrUnknownPlan) {
-		t.Fatalf("got %v", err)
-	}
-}
-
-func TestGalaxyHasNoNextPlan(t *testing.T) {
-	next, feats, err := NextPlanFeatures("galaxy", nil)
-	if err != nil || next != nil || len(feats) != 0 {
-		t.Fatalf("%v %v %v", next, feats, err)
-	}
-	q, err := CalculateAddonPrice("galaxy", nil)
-	if err != nil || q.Total != 2990 || q.NextPlan != "" || q.UpgradeIsCheaper {
-		t.Fatalf("%+v %v", q, err)
-	}
-	if _, err := CalculateAddonPrice("galaxy", []Selection{{FeatureID: "creator_task"}}); !errors.Is(err, ErrNotOffered) {
-		t.Fatalf("got %v", err)
-	}
-	// The legacy id works the same.
-	if next, _, _ := NextPlanFeatures("galactico", nil); next != nil {
-		t.Fatal("galactico has a next plan")
-	}
-}
-
-// Requirements: met by the plan, the feature is selectable; missing, it
-// isn't and the quote refuses it, saying what's missing.
-func TestDependencies(t *testing.T) {
-	_, feats, _ := NextPlanFeatures("despegue", nil)
-	for _, f := range feats {
-		if f.FeatureID == "whatsapp_control" && (!f.Selectable || len(f.Requires) != 1 || !f.Requires[0].Met) {
-			t.Fatalf("control on despegue: %+v", f)
-		}
-	}
-	saved := catalog[index["despegue"]].Caps
-	defer func() { catalog[index["despegue"]].Caps = saved }()
-	catalog[index["despegue"]].Caps.WhatsApp = ""
-	_, feats, _ = NextPlanFeatures("despegue", nil)
-	for _, f := range feats {
-		switch f.FeatureID {
-		case "whatsapp_control":
-			if f.Selectable || f.Requires[0].Met || f.Requires[0].Label == "" {
-				t.Errorf("%s: %+v", f.FeatureID, f)
-			}
-		case "creator_task":
-			if !f.Selectable {
-				t.Errorf("creator_task not selectable")
+		for _, a := range list {
+			if a.Price != prices[a.FeatureID] {
+				t.Errorf("%s %s: Q%d", id, a.FeatureID, a.Price)
 			}
 		}
 	}
-	if _, err := CalculateAddonPrice("despegue", []Selection{{FeatureID: "whatsapp_control"}}); !errors.Is(err, ErrMissingRequire) {
-		t.Fatalf("got %v", err)
+	// Up to what the next plan has.
+	max := func(plan, id string) int {
+		for _, a := range Addons(plan) {
+			if a.FeatureID == id {
+				return a.MaxQty
+			}
+		}
+		return -1
+	}
+	if max("base", "sucursal_extra") != 2 || max("despegue", "sucursal_extra") != 3 || max("en_orbita", "sucursal_extra") != 9 ||
+		max("base", "pedidos_extra") != 3 || max("galaxy", "sucursal_extra") != 50 {
+		t.Fatal("max qty")
 	}
 }
 
-func TestNextPlanFeaturesOnlyDifferencesNeededFirst(t *testing.T) {
-	next, feats, err := NextPlanFeatures("plataforma", []string{"analitica", "whatsapp", "creators"})
-	if err != nil || next == nil || next.ID != "despegue" {
-		t.Fatalf("%v %v", next, err)
+// The cap: sucursales and pedidos never cost more than the next plan.
+func TestCapAndUpgrade(t *testing.T) {
+	q, err := CalculateAddonPrice("base", []Selection{{FeatureID: "pedidos_extra"}})
+	if err != nil || q.Total != 348 || q.UpgradeIsCheaper || q.Capped || q.AnnualTotal != 348*AnnualMonths {
+		t.Fatalf("one pack %+v %v", q, err)
 	}
-	if len(feats) != 4 {
-		t.Fatalf("got %d features", len(feats))
+	// Two branches (Q298) pass the Q250 gap: charged Q250, move up suggested.
+	q, err = CalculateAddonPrice("base", []Selection{{FeatureID: "sucursal_extra", Qty: 2}})
+	if err != nil || q.Total != 499 || !q.Capped || q.CapCredit != 48 || !q.UpgradeIsCheaper {
+		t.Fatalf("two branches %+v %v", q, err)
 	}
-	if feats[0].FeatureID != "whatsapp_avisos" || feats[1].FeatureID != "creator_task" || !feats[0].Needed || !feats[1].Needed || feats[2].Needed {
-		t.Fatalf("order: %s %s %s", feats[0].FeatureID, feats[1].FeatureID, feats[2].FeatureID)
+	// Messages and Creators are outside the cap.
+	q, err = CalculateAddonPrice("base", []Selection{{FeatureID: "sucursal_extra", Qty: 2}, {FeatureID: "comandos_extra", Qty: 2}, {FeatureID: "creator_task"}})
+	if err != nil || q.Total != 499+50+399 {
+		t.Fatalf("uncapped %+v %v", q, err)
 	}
-	// The rest keep the table's order.
-	if feats[2].FeatureID != "sucursal_extra" || feats[3].FeatureID != "usuario_extra" {
-		t.Fatalf("rest: %+v", feats)
+	if _, err := CalculateAddonPrice("base", []Selection{{FeatureID: "sucursal_extra", Qty: 3}}); !errors.Is(err, ErrQty) {
+		t.Fatalf("over max: %v", err)
 	}
-	if feats[0].Addon == nil || feats[0].Addon.Price != 100 || feats[2].Addon.MaxQty != 2 || !feats[2].Addon.PerUnit {
-		t.Fatalf("addon %+v %+v", feats[0].Addon, feats[2].Addon)
+	if _, err := CalculateAddonPrice("base", []Selection{{FeatureID: "usuario_extra"}}); !errors.Is(err, ErrNotOffered) {
+		t.Fatalf("old add-on: %v", err)
+	}
+	// Galaxy: no next plan, no cap.
+	q, err = CalculateAddonPrice("galaxy", []Selection{{FeatureID: "sucursal_extra", Qty: 10}})
+	if err != nil || q.Total != 1799+1490 || q.NextPlan != "" || q.Capped {
+		t.Fatalf("galaxy %+v %v", q, err)
 	}
 }
 
 func TestEffective(t *testing.T) {
-	c := Effective("plataforma", []Selection{{FeatureID: "sitio_basico"}, {FeatureID: "creator_task"}, {FeatureID: "usuario_extra", Qty: 3}})
-	if !c.Website || c.CreatorTasks != 1 || c.Users != 5 {
+	c := Effective("base", []Selection{{FeatureID: "sucursal_extra"}, {FeatureID: "pedidos_extra", Qty: 2}, {FeatureID: "creator_task"}, {FeatureID: "soporte_vivo"}})
+	if c.Branches != 2 || c.DigitalOrders != 250 || c.CreatorTasks != 1 || c.LiveSupportMinutes != 60 {
 		t.Fatalf("%+v", c)
 	}
-	if c := Effective("plataforma", nil); c.Website || c.CreatorTasks != 0 {
-		t.Fatalf("%+v", c)
+	// Old add-ons change nothing (every plan has them now).
+	if c := Effective("despegue", []Selection{{FeatureID: "usuario_extra", Qty: 3}, {FeatureID: "facebook_instagram"}}); c != MustGet("despegue").Caps {
+		t.Fatalf("legacy %+v", c)
 	}
-	// An add-on from a lower plan never lowers what a higher plan gives.
-	if c := Effective("galaxy", []Selection{{FeatureID: "usuario_extra"}, {FeatureID: "whatsapp_control"}}); c.Users != Unlimited || c.WhatsAppCommands != 1500 {
-		t.Fatalf("%+v", c)
+}
+
+func TestNextPlanFeaturesNeededFirst(t *testing.T) {
+	next, f, err := NextPlanFeatures("base", []string{"logistica", "whatsapp"})
+	if err != nil || next == nil || next.ID != "despegue" || len(f) != 5 {
+		t.Fatalf("%v %v %v", next, f, err)
 	}
-	if c := Effective("en_orbita", []Selection{{FeatureID: "creator_task"}}); c.CreatorTasks != 4 {
-		t.Fatalf("en_orbita +2: %+v", c)
+	if f[0].FeatureID != "sucursal_extra" || !f[0].Needed || f[1].FeatureID != "pedidos_extra" || !f[0].Addon.Capacity {
+		t.Fatalf("order %+v", f[:2])
+	}
+	if next, f, _ := NextPlanFeatures("galaxy", nil); next != nil || len(f) != 5 {
+		t.Fatalf("galaxy %v %d", next, len(f))
 	}
 }
 
 func TestIncludes(t *testing.T) {
-	got := Includes(MustGet("galaxy"))
-	if got[0] != "Sucursales ilimitadas" || got[1] != "Usuarios ilimitados" {
-		t.Fatalf("%v", got)
-	}
-	if got[2] != "Factura electrónica FEL" {
-		t.Fatalf("galaxy without FEL: %v", got)
-	}
-	for _, line := range Includes(MustGet("base")) {
-		if strings.Contains(line, "FEL") {
-			t.Fatalf("base must not include FEL: %v", line)
+	inc := Includes(MustGet("despegue"))
+	for _, want := range []string{"3 sucursales", "300 pedidos digitales al mes (WhatsApp y en vivo)", "250 facturas FEL al mes", "Usuarios ilimitados", "15 sugerencias de AndRho al mes", "Soporte por chat"} {
+		if !slices.Contains(inc, want) {
+			t.Errorf("despegue misses %q: %v", want, inc)
 		}
 	}
-	if !MustGet("plataforma").Caps.FEL || MustGet("base").Caps.FEL {
-		t.Fatal("FEL starts at plataforma")
-	}
-	if !MustGet("plataforma").Caps.LiveSale || MustGet("base").Caps.LiveSale || !MustGet("galaxy").Caps.LiveSale {
-		t.Fatal("live sale starts at plataforma")
-	}
-	if FormatQ(2990) != "Q2,990" || FormatQ(120) != "Q120" {
-		t.Fatal("FormatQ")
+	g := strings.Join(Includes(MustGet("galaxy")), " | ")
+	if !strings.Contains(g, "3,000 pedidos") || !strings.Contains(g, "1,000 facturas") || !strings.Contains(g, "con prioridad y 30 min de llamada") {
+		t.Errorf("galaxy %s", g)
 	}
 }
 
-// Every plan that sells live or by WhatsApp has the store's own number
-// with its buyers (2026-11-27); controlling AndRho from that number is
-// Galaxy's (or its add-on).
-func TestOwnNumber(t *testing.T) {
-	for _, id := range []string{"plataforma", "despegue", "en_orbita", "galaxy"} {
-		c := MustGet(id).Caps
-		if !c.OwnNumber {
-			t.Fatalf("%s must include the own number", id)
-		}
-		if !slices.Contains(Includes(MustGet(id)), "Tu propio WhatsApp: tus compradores ven tu nombre y tu número") {
-			t.Fatalf("%s: %v", id, Includes(MustGet(id)))
+func TestSite(t *testing.T) {
+	// No plan includes a site: every level at full price, the same upkeep.
+	for _, id := range IDs() {
+		o := SiteOptions(id)
+		if len(o) != 3 || o[0].Included || o[0].Setup != 1500 || o[1].Setup != 2500 || o[2].Setup != 4000 || o[0].Monthly != 199 || o[2].Monthly != 199 {
+			t.Fatalf("%s %+v", id, o)
 		}
 	}
-	if c := MustGet("base").Caps; c.OwnNumber || c.LiveSale || c.WhatsApp != "" {
-		t.Fatal("base sells neither live nor by WhatsApp")
+	q, err := CalculateAddonPrice("base", []Selection{{FeatureID: "sitio_tienda"}})
+	if err != nil || q.Total != 249+199 || q.SetupTotal != 2500 {
+		t.Fatalf("%+v %v", q, err)
 	}
-	for _, p := range catalog {
-		if (p.Caps.LiveSale || p.Caps.WhatsApp != "") && !p.Caps.OwnNumber {
-			t.Fatalf("%s sells to buyers without its own number", p.ID)
-		}
+	if c := Effective("base", []Selection{{FeatureID: "sitio_tienda"}}); !c.Website || !c.Store || c.FullSite {
+		t.Fatalf("%+v", c)
 	}
-	if !MustGet("galaxy").Caps.ControlOwnNumber || MustGet("en_orbita").Caps.ControlOwnNumber {
-		t.Fatal("control on the own number is Galaxy's")
-	}
-	if c := Effective("en_orbita", []Selection{{FeatureID: "whatsapp_propio"}}); !c.ControlOwnNumber || !c.OwnNumber {
-		t.Fatalf("the add-on gives the control on the own number: %+v", c)
+	if c := Effective("base", []Selection{{FeatureID: "sitio_web_basico"}}); !c.Website {
+		t.Fatal("legacy site")
 	}
 }
 
-func TestSocialPostsByPlan(t *testing.T) {
-	want := map[string]int{"base": 0, "plataforma": 20, "despegue": Unlimited, "en_orbita": Unlimited, "galaxy": Unlimited}
-	for id, n := range want {
-		if got := Effective(id, nil).SocialPosts; got != n {
-			t.Fatalf("%s: %d posts, want %d", id, got, n)
-		}
-		if got := Effective(id, nil).Social; got != (id != "base") {
-			t.Fatalf("%s: social %v", id, got)
-		}
+func TestBudgets(t *testing.T) {
+	b := Budgets()
+	if len(b) != 5 || b[0].ID != "hasta_249" || b[1].ID != "249_499" || b[1].Label != "De Q249 a Q498" || b[4].ID != "desde_1799" || b[4].Label != "Q1,799 o más" {
+		t.Fatalf("%+v", b)
+	}
+}
+
+func TestThousands(t *testing.T) {
+	if thousands(1234567) != "1,234,567" || FormatQ(1799) != "Q1,799" || thousands(999) != "999" {
+		t.Fatal(thousands(1234567))
 	}
 }

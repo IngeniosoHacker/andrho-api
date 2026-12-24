@@ -25,13 +25,15 @@ type BillingCheckout struct {
 	Status    string     `json:"status"`
 	CreatedAt time.Time  `json:"created_at"`
 	PaidAt    *time.Time `json:"paid_at,omitempty"`
+	// Interval: month | year (kind plan).
+	Interval string `json:"billing_interval"`
 }
 
-const billingCheckoutCols = `id, account_id, kind, plan, monthly, setup, code, test, live_mode, status, created_at, paid_at`
+const billingCheckoutCols = `id, account_id, kind, plan, monthly, setup, code, test, live_mode, status, created_at, paid_at, billing_interval`
 
 func scanBillingCheckout(row pgx.Row) (BillingCheckout, error) {
 	var b BillingCheckout
-	err := row.Scan(&b.ID, &b.AccountID, &b.Kind, &b.Plan, &b.Monthly, &b.Setup, &b.Code, &b.Test, &b.LiveMode, &b.Status, &b.CreatedAt, &b.PaidAt)
+	err := row.Scan(&b.ID, &b.AccountID, &b.Kind, &b.Plan, &b.Monthly, &b.Setup, &b.Code, &b.Test, &b.LiveMode, &b.Status, &b.CreatedAt, &b.PaidAt, &b.Interval)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, ErrNotFound
 	}
@@ -44,10 +46,13 @@ func CreateBillingCheckout(ctx context.Context, pool *pgxpool.Pool, b BillingChe
 	if createdBy != "" {
 		by = &createdBy
 	}
+	if b.Interval != "year" {
+		b.Interval = "month"
+	}
 	_, err := pool.Exec(ctx,
-		`INSERT INTO billing_checkouts (id, account_id, plan, monthly, setup, code, test, live_mode, created_by, kind)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		b.ID, b.AccountID, b.Plan, b.Monthly, b.Setup, b.Code, b.Test, b.LiveMode, by, b.Kind)
+		`INSERT INTO billing_checkouts (id, account_id, plan, monthly, setup, code, test, live_mode, created_by, kind, billing_interval)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		b.ID, b.AccountID, b.Plan, b.Monthly, b.Setup, b.Code, b.Test, b.LiveMode, by, b.Kind, b.Interval)
 	if err != nil {
 		return fmt.Errorf("db: create billing checkout: %w", err)
 	}
@@ -86,10 +91,10 @@ func MarkCheckoutPaid(ctx context.Context, pool *pgxpool.Pool, id string, liveMo
 		return false, err
 	}
 	defer tx.Rollback(ctx)
-	var accountID, kind string
+	var accountID, kind, interval string
 	err = tx.QueryRow(ctx,
 		`UPDATE billing_checkouts SET status = 'paid', paid_at = now(), live_mode = $2
-		  WHERE id = $1 AND status <> 'paid' RETURNING account_id, kind`, id, liveMode).Scan(&accountID, &kind)
+		  WHERE id = $1 AND status <> 'paid' RETURNING account_id, kind, billing_interval`, id, liveMode).Scan(&accountID, &kind, &interval)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -101,7 +106,7 @@ func MarkCheckoutPaid(ctx context.Context, pool *pgxpool.Pool, id string, liveMo
 	}
 	if _, err := tx.Exec(ctx,
 		`UPDATE account_plan SET billing_status = 'active', payment_skipped = false, payment_provider = 'recurrente',
-		   payment_ref = $2, updated_at = now() WHERE account_id = $1`, accountID, id); err != nil {
+		   payment_ref = $2, billing_interval = $3, updated_at = now() WHERE account_id = $1`, accountID, id, interval); err != nil {
 		return false, fmt.Errorf("db: activate account plan: %w", err)
 	}
 	return true, tx.Commit(ctx)

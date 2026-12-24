@@ -2,11 +2,11 @@
 // a free-text description) into the AndRho setup it needs: the modules,
 // ranked, and three packages built from them.
 //
-// AndRho is modular. What separates the plans is the core (what every
-// account on that plan gets) and how many modules it holds. The packages
-// are the plans of the catalog (internal/plans: base, plataforma,
-// despegue, en_orbita, galaxy); each takes as many of the business'
-// modules as it fits, in priority order, and says what it leaves out.
+// AndRho is modular. The packages are the plans of the catalog
+// (internal/plans: base, despegue, en_orbita, galaxy); each takes as many
+// of the business' modules as it fits (since 2026-12-24 every plan holds
+// them all: plans differ in capacity), in priority order, and says what it
+// leaves out.
 package analyzer
 
 import "github.com/IngeniosoHacker/andrho-api/internal/plans"

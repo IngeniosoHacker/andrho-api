@@ -115,7 +115,7 @@ func TestDiscountsAndClients(t *testing.T) {
 
 	// The quote: with a code, its price; with a bad one, why.
 	_, q := do("POST", "/plans/quote", map[string]any{"plan": "despegue", "code": promo})
-	if d, ok := q["discount"].(map[string]any); !ok || d["monthly_final"].(float64) != 375 || d["label"] != "50% por 3 meses" {
+	if d, ok := q["discount"].(map[string]any); !ok || d["monthly_final"].(float64) != 249 || d["label"] != "50% por 3 meses" {
 		t.Fatalf("quote with promo: %v", q)
 	}
 	_, q = do("POST", "/plans/quote", map[string]any{"plan": "base", "code": promo})

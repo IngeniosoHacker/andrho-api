@@ -15,8 +15,8 @@ func TestAnalyzePackages(t *testing.T) {
 		Modules: []string{"inventario", "finanzas", "marketing"}, Expectations: []string{"organizarse", "reducir_perdidas"},
 	}
 	r := Analyze(a)
-	if len(r.Packages) != 5 || r.Recommended != "galaxy" {
-		t.Fatalf("want 5 packages recommending galaxy, got %d / %q", len(r.Packages), r.Recommended)
+	if len(r.Packages) != 4 || r.Recommended != "galaxy" {
+		t.Fatalf("want 4 packages recommending galaxy, got %d / %q", len(r.Packages), r.Recommended)
 	}
 	if len(r.Needs) < 7 {
 		t.Fatalf("a paper-based restaurant should need many modules, got %v", r.Needs)
@@ -38,10 +38,13 @@ func TestAnalyzePackages(t *testing.T) {
 			t.Errorf("%s recommended=%v", p.Key, p.Recommended)
 		}
 	}
-	if len(r.Packages[4].Missing) != 0 {
-		t.Errorf("galaxy should leave nothing out: %v", r.Packages[4].Missing)
+	// Every plan has all the software: no package leaves a module out.
+	for _, p := range r.Packages {
+		if len(p.Missing) != 0 {
+			t.Errorf("%s leaves out %v", p.Key, p.Missing)
+		}
 	}
-	if r.Packages[0].Key != "base" || r.Packages[0].Price != 120 || r.Packages[4].Price != 2990 || len(r.Packages[2].Core) == 0 {
+	if r.Packages[0].Key != "base" || r.Packages[0].Price != 249 || r.Packages[3].Price != 1799 || len(r.Packages[2].Core) == 0 {
 		t.Errorf("packages must come from the plan catalog: %+v", r.Packages[0].Plan)
 	}
 	if r.Packages[0].Modules[0].Key != "analitica" {

@@ -41,7 +41,7 @@ Decide qué módulos necesita este negocio, del más al menos importante para su
 Puedes quitar módulos de las reglas que no le sirvan y agregar los que las reglas no vieron, pero cada uno debe estar justificado por algo que el negocio dijo.
 Mantén las áreas que el negocio pidió explícitamente.
 Para cada módulo escribe "reason": una frase corta, de tú, que diga por qué le sirve a ESTE negocio, mencionando lo que contó (sin inventar datos).
-Elige también el plan que mejor le queda (uno de los "id" de "catalogo.planes": base, plataforma, despegue, en_orbita o galaxy) y por qué en una frase.
+Elige también el plan que mejor le queda (uno de los "id" de "catalogo.planes": base, despegue, en_orbita o galaxy; todos traen todo el software y cambian en sucursales, pedidos digitales y facturas al mes) y por qué en una frase.
 
 Devuelve {"summary": "una o dos frases, de tú, con lo que entendiste del negocio y lo que más necesita", "modules": [{"key": "...", "reason": "..."}], "plan": "...", "plan_reason": "..."}.`
 

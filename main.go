@@ -76,6 +76,8 @@ func main() {
 
 	// Provisioning that waits for the VPS (or failed) is retried in the
 	// background once VPS_* is configured.
+	// Unpaid purchases at today's catalog prices (a no-op once they are).
+	go h.RepriceUnpaidPlans(ctx)
 	go h.Provision.RetryLoop(ctx, 10*time.Minute, h.ProvisionAccount)
 	// Venta en vivo: lives on air are read again after a restart, and
 	// unanswered confirmations pass to the next commenter.

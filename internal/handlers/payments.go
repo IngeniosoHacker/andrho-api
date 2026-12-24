@@ -41,6 +41,15 @@ func (h *Handler) amountsDue(ctx context.Context, accountID string, p db.Account
 	return monthly, setup, code
 }
 
+// annualAmount is a year paid at once: plans.AnnualMonths months, or 12
+// with a discount code (the code and the free month don't add up).
+func annualAmount(monthly int, code string) int {
+	if code != "" {
+		return monthly * 12
+	}
+	return monthly * plans.AnnualMonths
+}
+
 // GetBilling handles GET /account/billing.
 func (h *Handler) GetBilling(c *gin.Context) {
 	claims, ok := currentClaims(c)
@@ -65,6 +74,9 @@ func (h *Handler) GetBilling(c *gin.Context) {
 	resp["provider"] = p.PaymentProvider
 	resp["plan"] = p.Plan
 	resp["monthly"] = monthly
+	resp["annual"] = annualAmount(monthly, code)
+	resp["annual_months"] = plans.AnnualMonths
+	resp["billing_interval"] = p.Interval
 	resp["setup"] = setup
 	resp["code"] = code
 	resp["setup_paid"], _ = db.SetupPaid(ctx, h.Accounts, claims.AccountID)
@@ -107,6 +119,8 @@ type checkoutRequest struct {
 	// website's construction, once). Recurrente can't mix both.
 	Kind      string `json:"kind"`
 	ReturnURL string `json:"return_url"`
+	// Interval: month (default) or year, for kind plan.
+	Interval string `json:"interval"`
 }
 
 // CreateBillingCheckout handles POST /account/billing/checkout (owner).
@@ -150,6 +164,12 @@ func (h *Handler) CreateBillingCheckout(c *gin.Context) {
 		}
 		setup = 0
 		item = billing.CheckoutItem{Name: "AndRho " + planName, Amount: monthly, Recurring: true}
+		if req.Interval == "year" {
+			item.Name += " (anual)"
+			item.Amount, item.Yearly = annualAmount(monthly, code), true
+		} else {
+			req.Interval = "month"
+		}
 	case "setup":
 		if paid, _ := db.SetupPaid(ctx, h.Accounts, acc.ID); paid {
 			respondError(c, http.StatusConflict, "La construcción de tu sitio ya está pagada.")
@@ -179,19 +199,19 @@ func (h *Handler) CreateBillingCheckout(c *gin.Context) {
 		Items:      []billing.CheckoutItem{item},
 		SuccessURL: withParam(back, "pago", "ok"),
 		CancelURL:  withParam(back, "pago", "cancelado"),
-		Metadata:   map[string]string{"account_id": acc.ID, "site_id": acc.SiteID, "plan": p.Plan, "code": code, "kind": req.Kind},
+		Metadata:   map[string]string{"account_id": acc.ID, "site_id": acc.SiteID, "plan": p.Plan, "code": code, "kind": req.Kind, "interval": req.Interval},
 	})
 	if err != nil {
 		log.Printf("billing: checkout %s: %v", acc.ID, err)
 		respondError(c, http.StatusBadGateway, "No pudimos abrir el pago. Intenta de nuevo en un momento.")
 		return
 	}
-	row := db.BillingCheckout{ID: ch.ID, AccountID: acc.ID, Kind: req.Kind, Plan: p.Plan, Monthly: monthly, Setup: setup, Code: code, Test: test, LiveMode: ch.LiveMode, Status: "unpaid"}
+	row := db.BillingCheckout{ID: ch.ID, AccountID: acc.ID, Kind: req.Kind, Interval: req.Interval, Plan: p.Plan, Monthly: monthly, Setup: setup, Code: code, Test: test, LiveMode: ch.LiveMode, Status: "unpaid"}
 	if err := db.CreateBillingCheckout(ctx, h.Accounts, row, claims.Sub); err != nil {
 		respondError(c, http.StatusInternalServerError, "internal error")
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"checkout_id": ch.ID, "checkout_url": ch.CheckoutURL, "kind": req.Kind, "monthly": monthly, "setup": setup, "test": test, "sandbox": !ch.LiveMode})
+	c.JSON(http.StatusCreated, gin.H{"checkout_id": ch.ID, "checkout_url": ch.CheckoutURL, "kind": req.Kind, "interval": req.Interval, "amount": item.Amount, "monthly": monthly, "setup": setup, "test": test, "sandbox": !ch.LiveMode})
 }
 
 // confirmCheckout asks Recurrente about a checkout of ours and, if paid,
@@ -220,6 +240,9 @@ func (h *Handler) confirmCheckout(ctx context.Context, id string) (bool, error) 
 	}
 	if changed {
 		desc := fmt.Sprintf("Pago con tarjeta recibido: Q%d al mes", row.Monthly)
+		if row.Interval == "year" {
+			desc = fmt.Sprintf("Pago con tarjeta recibido: plan anual (Q%d al mes)", row.Monthly)
+		}
 		if row.Kind == "setup" {
 			desc = fmt.Sprintf("Pago con tarjeta recibido: Q%d de la construcción del sitio", row.Setup)
 		}

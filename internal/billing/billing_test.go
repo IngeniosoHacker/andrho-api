@@ -20,7 +20,7 @@ func TestCheckoutWithoutPayments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Status != "pending_payment" || !r.Charge.Skipped || r.Quote.Total != 499 || r.Quote.SetupTotal != 1500 || !r.Caps.Website {
+	if r.Status != "pending_payment" || !r.Charge.Skipped || r.Quote.Total != 249+199 || r.Quote.SetupTotal != 1500 || !r.Caps.Website {
 		t.Fatalf("%+v", r)
 	}
 	if _, err := Checkout(context.Background(), NoopPaymentProvider{}, "acc", Selection{Plan: "plataforma",

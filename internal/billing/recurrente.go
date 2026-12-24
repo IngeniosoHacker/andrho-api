@@ -65,7 +65,8 @@ func (r *Recurrente) Sandbox() bool { return strings.HasPrefix(r.Key, "sk_test_"
 type CheckoutItem struct {
 	Name      string
 	Amount    int
-	Recurring bool // monthly
+	Recurring bool // monthly, or yearly with Yearly
+	Yearly    bool
 }
 
 // CheckoutRequest is what POST /checkouts gets.
@@ -138,6 +139,9 @@ func (r *Recurrente) CreateCheckout(ctx context.Context, cr CheckoutRequest) (Re
 		if it.Recurring {
 			m["charge_type"] = "recurring"
 			m["billing_interval"] = "month"
+			if it.Yearly {
+				m["billing_interval"] = "year"
+			}
 			m["billing_interval_count"] = 1
 		} else {
 			m["charge_type"] = "one_time"

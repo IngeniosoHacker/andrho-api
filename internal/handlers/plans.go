@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -33,8 +34,11 @@ func (h *Handler) ListPlans(c *gin.Context) {
 		out = append(out, viewOf(p))
 	}
 	c.Header("Cache-Control", "public, max-age=300")
-	c.JSON(http.StatusOK, gin.H{"plans": out, "currency": "GTQ", "payments_enabled": billing.Enabled(),
-		"site_levels": plans.SiteLevels, "budgets": plans.Budgets()})
+	c.JSON(http.StatusOK, gin.H{"plans": out, "currency": "GTQ", "payments_enabled": billing.Enabled() || h.Recurrente.Enabled(),
+		"site_levels": plans.SiteLevels, "budgets": plans.Budgets(),
+		// The add-ons, the same on every plan (max_qty as on Base), the
+		// overage price list and the yearly payment.
+		"addons": plans.Addons(plans.IDs()[0]), "overage": plans.Overages, "annual_months": plans.AnnualMonths})
 }
 
 type quoteRequest struct {
@@ -143,12 +147,12 @@ func (h *Handler) creatorQuotaLeft(ctx context.Context, accountID string) (left,
 
 func creatorQuotaMessage(limit int) string {
 	if limit == 0 {
-		return "Tu plan no incluye tareas de Creators. Súmalas con el complemento \"Tarea de Creator\" o con un plan mayor."
+		return "Las tareas de Creators se pagan aparte: súmalas con el complemento \"Tarea de Creators\"."
 	}
 	if limit == 1 {
-		return "Ya usaste la tarea de Creators de este mes. Súmale una con el complemento \"Tarea de Creator\" o espera al próximo mes."
+		return "Ya usaste la tarea de Creators de este mes. Súmale una con el complemento \"Tarea de Creators\" o espera al próximo mes."
 	}
-	return fmt.Sprintf("Ya usaste las %d tareas de Creators de este mes. Súmale una con el complemento \"Tarea de Creator\" o espera al próximo mes.", limit)
+	return fmt.Sprintf("Ya usaste las %d tareas de Creators de este mes. Súmale una con el complemento \"Tarea de Creators\" o espera al próximo mes.", limit)
 }
 
 // AdminPaymentSkipped handles GET /admin/billing/skipped: the accounts
@@ -227,4 +231,63 @@ func (h *Handler) BuySite(c *gin.Context) {
 		fmt.Sprintf("%s: %s una vez y %s al mes", offer.Label, plans.FormatQ(offer.Setup), plans.FormatQ(offer.Monthly)))
 	h.activateOfferedSite(ctx, acc.ID)
 	c.JSON(http.StatusOK, gin.H{"ok": true, "site": offer, "monthly_total": ap.Total, "setup_total": ap.SetupTotal})
+}
+
+// oldIncludedSite is the website the plans included before 2026-12-24.
+var oldIncludedSite = map[string]string{"en_orbita": "sitio_tienda", "galaxy": "sitio_pro"}
+
+// RepriceUnpaidPlans brings the purchases not paid yet to the current
+// catalog (Plataforma is Base; prices, add-ons and the cap of today). An
+// account whose old plan included the website and has one keeps it as the
+// site add-on (the upkeep joins the monthly total; its construction isn't
+// charged). Paid plans keep the price they were paid at. Safe to run on
+// every start: a purchase already at today's prices doesn't change.
+func (h *Handler) RepriceUnpaidPlans(ctx context.Context) {
+	list, err := db.ListUnpaidAccountPlans(ctx, h.Accounts)
+	if err != nil {
+		log.Printf("plans: reprice: %v", err)
+		return
+	}
+	for _, ap := range list {
+		oldPlan := ap.Plan
+		p := plans.MustGet(oldPlan)
+		var addons []plans.Selection
+		_ = json.Unmarshal(ap.Addons, &addons)
+		kept := []plans.Selection{}
+		hasSite := false
+		for _, a := range addons {
+			if plans.IsSite(a.FeatureID) {
+				hasSite = true
+			}
+			if _, err := plans.CalculateAddonPrice(p.ID, []plans.Selection{a}); err == nil {
+				kept = append(kept, a)
+			}
+		}
+		if site, ok := oldIncludedSite[oldPlan]; ok && !hasSite && ap.BasePrice != p.Price {
+			if s, err := db.GetAccountSite(ctx, h.Accounts, ap.AccountID); err == nil && s.Status != db.SiteOffered {
+				kept = append(kept, plans.Selection{FeatureID: site, Qty: 1})
+			}
+		}
+		q, err := plans.CalculateAddonPrice(p.ID, kept)
+		if err != nil {
+			log.Printf("plans: reprice %s: %v", ap.AccountID, err)
+			continue
+		}
+		if p.ID == oldPlan && q.BasePrice == ap.BasePrice && q.Total == ap.Total {
+			continue
+		}
+		before := ap.Total
+		ap.Plan, ap.BasePrice, ap.AddonsTotal, ap.Total = p.ID, q.BasePrice, q.AddonsTotal, q.Total
+		ap.Addons, _ = json.Marshal(kept)
+		if err := db.SaveAccountPlan(ctx, h.Accounts, ap); err != nil {
+			log.Printf("plans: reprice %s: %v", ap.AccountID, err)
+			continue
+		}
+		if p.ID != oldPlan {
+			_ = db.UpdateAccountPlan(ctx, h.Accounts, ap.AccountID, p.ID)
+		}
+		_ = db.LogEvent(ctx, h.Accounts, uuid.NewString(), ap.AccountID, nil, "plan_repriced",
+			fmt.Sprintf("Precios nuevos: %s %s al mes (antes %s)", p.Name, plans.FormatQ(ap.Total), plans.FormatQ(before)))
+		log.Printf("plans: repriced %s: %s Q%d -> %s Q%d", ap.AccountID, oldPlan, before, p.ID, ap.Total)
+	}
 }
