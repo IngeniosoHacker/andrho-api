@@ -75,6 +75,7 @@ type CheckoutRequest struct {
 	SuccessURL string
 	CancelURL  string
 	Metadata   map[string]string
+	CustomerID string // prefills the payer's name and email
 }
 
 // RecurrenteCheckout is Recurrente's checkout (the fields we read).
@@ -146,18 +147,36 @@ func (r *Recurrente) CreateCheckout(ctx context.Context, cr CheckoutRequest) (Re
 		} else {
 			m["charge_type"] = "one_time"
 		}
+		// Card only: Recurrente reads this per item (inline items), not at the root.
+		m["payment_method_types"] = []string{"card"}
 		items = append(items, m)
 	}
 	body := map[string]any{
-		"items":                items,
-		"success_url":          cr.SuccessURL,
-		"cancel_url":           cr.CancelURL,
-		"metadata":             cr.Metadata,
-		"payment_method_types": []string{"card"},
+		"items":       items,
+		"success_url": cr.SuccessURL,
+		"cancel_url":  cr.CancelURL,
+		"metadata":    cr.Metadata,
+	}
+	if cr.CustomerID != "" {
+		body["customer_id"] = cr.CustomerID
 	}
 	var out RecurrenteCheckout
 	err := r.do(ctx, http.MethodPost, "/checkouts", body, &out)
 	return out, err
+}
+
+// Customer finds or creates the Recurrente customer for an email (found by
+// email), so its checkouts come with the name and email filled in.
+func (r *Recurrente) Customer(ctx context.Context, email, name string) (string, error) {
+	body := map[string]any{"email": email}
+	if name != "" {
+		body["name"] = name
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	err := r.do(ctx, http.MethodPost, "/customers", body, &out)
+	return out.ID, err
 }
 
 // GetCheckout reads a checkout (the source of truth for "paid").
