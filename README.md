@@ -75,6 +75,9 @@ already owns and migrates its own schema.
 | `RAILWAY_ROUTER_SERVICE_ID` | — | sites-router's id, only for `SITE_WILDCARD=false`, a client's own domain or `cmd/sites-wildcard`. Replaces `RAILWAY_SITES_SERVICE_ID` (still read as a fallback). |
 | `PORKBUN_API_KEY`, `PORKBUN_SECRET_KEY`, `SITE_DNS_ZONE` | —, —, `andrho.com` | Optional: only for own domains (`SITE_WILDCARD=false`) and `cmd/sites-wildcard`. |
 | `PAYMENTS_ENABLED`          | `false` | Checkout charges through a `PaymentProvider` (`internal/billing`). There is no real provider yet: accounts are created with `billing_status=pending_payment`, `payment_skipped=true`. |
+| `RECURRENTE_SECRET_KEY`     | — | Recurrente's secret key (`sk_test_…` sandbox, `sk_live_…` real). Turns on card payments: Configuración → Tu pago (`/account/billing*`, `handlers/payments.go`). |
+| `RECURRENTE_TEST_AMOUNT`    | — | Quetzales. Every checkout charges this instead of the real price (tests). Leave empty in production. |
+| `RECURRENTE_WEBHOOK_SECRET` | — | `whsec_…` from Recurrente's webhook for `POST /webhooks/recurrente` (Svix). Without it the webhook answers 503 and payments are confirmed when the dashboard asks. |
 | `META_APP_ID`, `META_APP_SECRET` | — | AndRho's Meta app (venta en vivo). Without both, sellers can organize lives and print cards, but can't connect Facebook. |
 | `META_VERIFY_TOKEN`         | — | Any long random string; the same one goes in Meta's Webhooks setup for `/meta/webhook`. |
 | `API_PUBLIC_URL`            | — | This API's public URL (`https://api.andrho.com`). Facebook Login returns to `<API_PUBLIC_URL>/meta/callback`. |

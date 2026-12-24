@@ -62,6 +62,8 @@ func New(h *handlers.Handler) *gin.Engine {
 	// Public: the plan catalog (internal/plans) and, after picking a plan,
 	// what the next one adds and the price with add-ons.
 	r.GET("/plans", h.ListPlans)
+	// Recurrente's events (Svix-signed; handlers/payments.go).
+	r.POST("/webhooks/recurrente", h.RecurrenteWebhook)
 	// Web Push: the public key for the browser to subscribe with.
 	r.GET("/push/key", h.PushKey)
 	r.POST("/plans/quote", middleware.AnalyzerRateLimit(h.Redis), h.Quote)
@@ -81,6 +83,10 @@ func New(h *handlers.Handler) *gin.Engine {
 		accountGroup.PATCH("/users/:id/role", middleware.RequireRole("admin"), h.UpdateUserRole)
 		accountGroup.DELETE("/users/:id", middleware.RequireRole("admin"), h.RemoveUser)
 		accountGroup.GET("/plan", h.GetPlan)
+		// Card payments (Recurrente): see handlers/payments.go.
+		accountGroup.GET("/billing", h.GetBilling)
+		accountGroup.POST("/billing/checkout", middleware.RequireRole("owner"), h.CreateBillingCheckout)
+		accountGroup.POST("/billing/confirm", middleware.RequireRole("owner"), h.ConfirmBillingCheckout)
 		accountGroup.PATCH("/plan", middleware.RequireRole("owner"), h.UpdatePlan)
 		accountGroup.POST("/site/buy", middleware.RequireRole("owner"), h.BuySite)
 		accountGroup.GET("/events", h.ListEvents)

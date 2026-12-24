@@ -80,8 +80,9 @@ un porcentaje o un monto menos al mes, el primer mes, varios meses o siempre,
 para todos los planes o algunos, y opcionalmente también la construcción del
 sitio web. Un código del 100 % para siempre deja la cuenta sin costo
 ("comped"); se usa para las empresas de prueba. Hoy todavía no se cobra:
-las cuentas se crean sin pago y el cobro con tarjeta (Recurrente) viene
-después, recibiendo solo el monto final.
+las cuentas se crean sin pago. El pago con tarjeta (Recurrente) está en
+pruebas: en Configuración → Tu pago el dueño paga el plan cada mes, y aparte
+una sola vez la construcción del sitio; Recurrente solo recibe el monto final.
 
 ### Lo que se aprovisiona al registrarse
 
