@@ -3,10 +3,12 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/IngeniosoHacker/andrho-api/internal/auth"
+	"github.com/IngeniosoHacker/andrho-api/internal/billing"
 	"github.com/IngeniosoHacker/andrho-api/internal/db"
 	"github.com/IngeniosoHacker/andrho-api/internal/middleware"
 	"github.com/IngeniosoHacker/andrho-api/internal/models"
@@ -59,18 +61,24 @@ func (h *Handler) Me(c *gin.Context) {
 	}
 
 	businessType, _ := db.BusinessType(ctx, h.Accounts, acc.ID)
+	var grace billing.GraceState
+	if p, err := db.GetAccountPlan(ctx, h.Accounts, acc.ID); err == nil {
+		grace = billing.Grace(p.BillingStatus, p.FailedAt, time.Now())
+	}
 
 	c.JSON(http.StatusOK, models.MeResponse{
-		UserID:       user.ID,
-		AccountID:    acc.ID,
-		Email:        user.Email,
-		DisplayName:  user.DisplayName,
-		Role:         user.Role,
-		CompanyName:  acc.CompanyName,
-		SiteID:       acc.SiteID,
-		Plan:         acc.Plan,
-		StaffRole:    staffRole,
-		BusinessType: businessType,
-		Features:     h.accountFeatures(ctx, acc.ID),
+		UserID:          user.ID,
+		AccountID:       acc.ID,
+		Email:           user.Email,
+		DisplayName:     user.DisplayName,
+		Role:            user.Role,
+		CompanyName:     acc.CompanyName,
+		SiteID:          acc.SiteID,
+		Plan:            acc.Plan,
+		StaffRole:       staffRole,
+		BusinessType:    businessType,
+		Features:        h.accountFeatures(ctx, acc.ID),
+		BillingPaused:   grace.Paused,
+		BillingDaysLeft: grace.DaysLeft,
 	})
 }

@@ -106,7 +106,7 @@ func MarkCheckoutPaid(ctx context.Context, pool *pgxpool.Pool, id string, liveMo
 	}
 	if _, err := tx.Exec(ctx,
 		`UPDATE account_plan SET billing_status = 'active', payment_skipped = false, payment_provider = 'recurrente',
-		   payment_ref = $2, billing_interval = $3, updated_at = now() WHERE account_id = $1`, accountID, id, interval); err != nil {
+		   payment_ref = $2, billing_interval = $3, failed_at = NULL, updated_at = now() WHERE account_id = $1`, accountID, id, interval); err != nil {
 		return false, fmt.Errorf("db: activate account plan: %w", err)
 	}
 	return true, tx.Commit(ctx)
@@ -114,11 +114,13 @@ func MarkCheckoutPaid(ctx context.Context, pool *pgxpool.Pool, id string, liveMo
 
 // SetBillingStatusByRef moves the plan whose payment_ref is ref (a paid
 // checkout) to status: 'failed' when a monthly charge fails, 'active' when
-// it is paid again.
+// it is paid again. failed_at keeps the first failure (the grace runs from
+// it) and is cleared once paid.
 func SetBillingStatusByRef(ctx context.Context, pool *pgxpool.Pool, ref, status string) (string, error) {
 	var accountID string
 	err := pool.QueryRow(ctx,
-		`UPDATE account_plan SET billing_status = $2, updated_at = now()
+		`UPDATE account_plan SET billing_status = $2, updated_at = now(),
+		        failed_at = CASE WHEN $2 = 'failed' THEN COALESCE(failed_at, now()) ELSE NULL END
 		  WHERE payment_ref = $1 AND payment_provider = 'recurrente' AND billing_status IN ('active', 'failed')
 		  RETURNING account_id`, ref, status).Scan(&accountID)
 	if errors.Is(err, pgx.ErrNoRows) {

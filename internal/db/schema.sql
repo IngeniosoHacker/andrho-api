@@ -937,3 +937,9 @@ ALTER TABLE billing_checkouts ADD COLUMN IF NOT EXISTS billing_interval TEXT NOT
 -- WhatsApp) in provisioning_jobs.status 'esperando_pago', and its brand
 -- task for a Creator held here, until the first payment (or a 100% code).
 ALTER TABLE account_setup ADD COLUMN IF NOT EXISTS brand_task_held BOOLEAN NOT NULL DEFAULT false;
+
+-- Grace after a failed monthly charge (billing.Grace): failed_at is the
+-- first failure since the plan was last paid; cleared when it is paid again.
+-- After billing.GraceDays the dashboard shows only "Tu pago" (the site, the
+-- ERP and the buyers' messages keep running).
+ALTER TABLE account_plan ADD COLUMN IF NOT EXISTS failed_at TIMESTAMPTZ;

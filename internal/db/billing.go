@@ -29,15 +29,17 @@ type AccountPlan struct {
 	UpdatedAt       time.Time       `json:"updated_at"`
 	// Interval: month | year (pays plans.AnnualMonths months at once).
 	Interval string `json:"billing_interval"`
+	// FailedAt: first failed charge since the plan was last paid (grace).
+	FailedAt *time.Time `json:"failed_at,omitempty"`
 }
 
 const accountPlanCols = `account_id, plan, addons, base_price, addons_total, total, currency, billing_status,
-  payment_skipped, payment_provider, payment_ref, created_at, updated_at, setup_total, billing_interval`
+  payment_skipped, payment_provider, payment_ref, created_at, updated_at, setup_total, billing_interval, failed_at`
 
 func scanAccountPlan(row pgx.Row) (AccountPlan, error) {
 	var p AccountPlan
 	err := row.Scan(&p.AccountID, &p.Plan, &p.Addons, &p.BasePrice, &p.AddonsTotal, &p.Total, &p.Currency, &p.BillingStatus,
-		&p.PaymentSkipped, &p.PaymentProvider, &p.PaymentRef, &p.CreatedAt, &p.UpdatedAt, &p.SetupTotal, &p.Interval)
+		&p.PaymentSkipped, &p.PaymentProvider, &p.PaymentRef, &p.CreatedAt, &p.UpdatedAt, &p.SetupTotal, &p.Interval, &p.FailedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}

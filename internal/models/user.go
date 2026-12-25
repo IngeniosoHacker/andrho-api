@@ -60,4 +60,10 @@ type MeResponse struct {
 	// Features: what the account can see (plan + use), e.g.
 	// {"live_sale": {"available": true, "enabled": true}}.
 	Features any `json:"features"`
+	// BillingPaused: a failed charge past its grace (billing.Grace); the
+	// dashboard shows only "Tu pago" until it is paid.
+	BillingPaused bool `json:"billing_paused"`
+	// BillingDaysLeft: days of grace left after a failed charge (0 = none
+	// running), for the dashboard's notice.
+	BillingDaysLeft int `json:"billing_days_left"`
 }

@@ -73,6 +73,8 @@ func (h *Handler) GetBilling(c *gin.Context) {
 	}
 	monthly, setup, code := h.amountsDue(ctx, claims.AccountID, p)
 	resp["status"] = p.BillingStatus
+	resp["grace"] = billing.Grace(p.BillingStatus, p.FailedAt, time.Now())
+	resp["grace_days"] = billing.GraceDays
 	resp["provider"] = p.PaymentProvider
 	resp["plan"] = p.Plan
 	resp["monthly"] = monthly
