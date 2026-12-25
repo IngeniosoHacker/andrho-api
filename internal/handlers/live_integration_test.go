@@ -360,6 +360,29 @@ func TestLiveEndToEnd(t *testing.T) {
 		t.Fatalf("card %v", cards)
 	}
 	_ = blusaLine
+	// His purchase is a confirmed sale in Odoo (Ventas) whose delivery holds the stock.
+	saleOf := func(buyer string) map[string]any {
+		var cards []map[string]any
+		if err := cl.SearchRead(ctx, "andrho.live.card", []any{[]any{"buyer_name", "=", buyer}}, []string{"sale_order_id", "picking_id", "total"}, "id desc", 1, &cards); err != nil || len(cards) != 1 {
+			t.Fatalf("card of %s: %v %v", buyer, cards, err)
+		}
+		so, ok := cards[0]["sale_order_id"].([]any)
+		if !ok {
+			t.Fatalf("%s's card has no sale order: %v", buyer, cards[0])
+		}
+		var orders []map[string]any
+		if err := cl.SearchRead(ctx, "sale.order", []any{[]any{"id", "=", so[0]}}, []string{"state", "amount_total", "partner_id", "order_line", "picking_ids"}, "", 1, &orders); err != nil || len(orders) != 1 {
+			t.Fatalf("sale order of %s: %v %v", buyer, orders, err)
+		}
+		o := orders[0]
+		if o["state"] != "sale" || o["amount_total"] != cards[0]["total"] || len(o["picking_ids"].([]any)) == 0 {
+			t.Fatalf("sale order of %s: %v (card total %v)", buyer, o, cards[0]["total"])
+		}
+		return o
+	}
+	if o := saleOf("Luis Pérez"); len(o["order_line"].([]any)) != 1 || o["amount_total"] != 85.0 {
+		t.Fatalf("luis's sale %v", o)
+	}
 
 	// The live ends; the unsold items are posted and one sells with "Mío".
 	call("POST", "/live/sessions/"+sessID+"/end", nil)
@@ -452,6 +475,7 @@ func TestLiveEndToEnd(t *testing.T) {
 	if len(rb) != 1 || rb[0]["kind"] != "customer" || rb[0]["preferred_channel"] != "whatsapp" || rb[0]["wa_phone"] != "50255559999" || rb[0]["consent_channel"] != "whatsapp" {
 		t.Fatalf("rosa in the erp %v", rb)
 	}
+	saleOf("Rosa")
 	_ = before
 
 	// Someone writes to the Page: a prospect.
@@ -498,6 +522,91 @@ func TestLiveEndToEnd(t *testing.T) {
 	if loc[0].(map[string]any)["key"] != "products" {
 		t.Fatalf("locate %v", loc)
 	}
+
+	// Lives organized in the ERP's Facebook and TikTok tabs: the Facebook
+	// one gets its session when the panel lists lives (once, however many
+	// times it lists them) and starts like the panel's; TikTok's doesn't.
+	erpLive := func(channel, url string) int {
+		vals := map[string]any{"name": "Desde el ERP " + channel, "channel": channel,
+			"line_ids": []any{[]any{0, 0, map[string]any{"product_id": pids[2], "live_name": "Vestido " + channel, "price": 200}}}}
+		if url != "" {
+			vals["live_url"] = url
+		}
+		var id int
+		if err := cl.Exec(ctx, "andrho.live.sale", "create", []any{vals}, nil, &id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	fbLive := erpLive("facebook", "")
+	ttLive := erpLive("tiktok", "https://www.tiktok.com/@tienda_ana/live")
+	findLive := func(id int) map[string]any {
+		for _, l := range call("GET", "/live/sessions", nil)["lives"].([]any) {
+			if row := l.(map[string]any); int(row["odoo_id"].(float64)) == id {
+				return row
+			}
+		}
+		t.Fatalf("live %d not listed", id)
+		return nil
+	}
+	fb := findLive(fbLive)
+	if fb["session_id"] == nil || fb["status"] != "ready" || fb["channel"] != "facebook" {
+		t.Fatalf("erp facebook live %v", fb)
+	}
+	if again := findLive(fbLive); again["session_id"] != fb["session_id"] {
+		t.Fatalf("adopted twice: %v then %v", fb["session_id"], again["session_id"])
+	}
+	if tt := findLive(ttLive); tt["session_id"] != nil || tt["channel"] != "tiktok" {
+		t.Fatalf("erp tiktok live %v", tt)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM live_sessions WHERE account_id = $1 AND odoo_live_id = $2`, accountID, fbLive).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("sessions for the erp live: %d %v", n, err)
+	}
+	// Rosa, a customer who prefers WhatsApp, comments the item in this new
+	// live: besides the private reply, AndRho writes to her WhatsApp from the
+	// store's line, she confirms there and her known data closes the sale.
+	graph.mu.Lock()
+	graph.comments = []map[string]any{{"id": cid("c-rosa2"), "message": "vestido facebook", "created_time": time.Now().UTC().Format("2006-01-02T15:04:05-0700"),
+		"from": map[string]any{"id": cid("U4"), "name": "Rosa"}}}
+	waBefore := len(graph.wa)
+	graph.mu.Unlock()
+	started := call("POST", "/live/sessions/"+fb["session_id"].(string)+"/start", map[string]any{"live_url": ""})
+	if started["session"].(map[string]any)["status"] != "live" {
+		t.Fatalf("erp live start %v", started)
+	}
+	var rosa2 db.LiveClaim
+	for i := 0; i < 75; i++ {
+		if c, err := claimByComment(ctx, pool, cid("c-rosa2")); err == nil && c.State == "asked" {
+			rosa2 = c
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if rosa2.ID == 0 {
+		t.Fatal("rosa's comment in the second live wasn't asked")
+	}
+	if got := graph.lastText(t); got != live.ConfirmWithConsent("Vestido facebook", 200) {
+		t.Fatalf("private reply to rosa %q", got)
+	}
+	graph.mu.Lock()
+	waNew := graph.wa[waBefore:]
+	graph.mu.Unlock()
+	if len(waNew) == 0 || waNew[len(waNew)-1]["to"] != "50255559999" {
+		t.Fatalf("no whatsapp to rosa: %v", waNew)
+	}
+	txt, ids = graph.lastWA(t)
+	if txt != live.ConfirmWithConsent("Vestido facebook", 200) || len(ids) != 2 || ids[0] != live.PayloadYes+itoa(rosa2.ID) {
+		t.Fatalf("whatsapp to rosa %q %v", txt, ids)
+	}
+	sendWA(map[string]any{"type": "interactive", "interactive": map[string]any{"type": "button_reply", "button_reply": map[string]any{"id": ids[0], "title": "Sí"}}})
+	if txt, _ = graph.lastWA(t); !strings.HasPrefix(txt, "¡Listo, Rosa!") || !strings.Contains(txt, "zona 10") {
+		t.Fatalf("rosa's second yes %q", txt)
+	}
+	if o := saleOf("Rosa"); o["amount_total"] != 200.0 {
+		t.Fatalf("rosa's second sale %v", o)
+	}
+	call("POST", "/live/sessions/"+fb["session_id"].(string)+"/end", nil)
 }
 
 func claimByComment(ctx context.Context, pool *pgxpool.Pool, commentID string) (db.LiveClaim, error) {

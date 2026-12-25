@@ -594,7 +594,7 @@ func (h *Handler) LiveList(c *gin.Context) {
 		return
 	}
 	var rows []map[string]any
-	if err := cl.SearchRead(ctx, liveModel, nil, []string{"id", "name", "date", "state", "item_count", "sold_count", "unsold_count",
+	if err := cl.SearchRead(ctx, liveModel, nil, []string{"id", "name", "date", "state", "channel", "item_count", "sold_count", "unsold_count",
 		"reserved_count", "revenue", "buyer_count", "started_at", "ended_at"}, "date desc", 100, &rows); err != nil {
 		h.liveFail(c, "history", err)
 		return
@@ -604,10 +604,22 @@ func (h *Handler) LiveList(c *gin.Context) {
 	for _, s := range sessions {
 		byLive[s.OdooLiveID] = s
 	}
+	// Facebook lives organized in the ERP (its Facebook tab) get their
+	// session here, so "Empezar" finds them on the Page like the panel's.
+	pageID := ""
+	if p, err := db.SelectedMetaPage(ctx, h.Accounts, accountID); err == nil {
+		pageID = p.PageID
+	}
 	out := []gin.H{}
 	for _, r := range rows {
 		id := int(odoo.Num(r["id"]))
-		row := gin.H{"odoo_id": id, "name": odoo.Str(r["name"]), "date": odoo.Str(r["date"]), "state": odoo.Str(r["state"]),
+		state, channel := odoo.Str(r["state"]), odoo.Str(r["channel"])
+		if _, found := byLive[id]; !found && channel == "facebook" && (state == "draft" || state == "ready") {
+			if s, err := db.AdoptLiveSession(ctx, h.Accounts, db.LiveSession{ID: uuid.NewString(), AccountID: accountID, OdooLiveID: id, PageID: pageID}); err == nil {
+				byLive[id] = s
+			}
+		}
+		row := gin.H{"odoo_id": id, "name": odoo.Str(r["name"]), "date": odoo.Str(r["date"]), "state": state, "channel": channel,
 			"items": int(odoo.Num(r["item_count"])), "sold": int(odoo.Num(r["sold_count"])), "unsold": int(odoo.Num(r["unsold_count"])),
 			"reserved": int(odoo.Num(r["reserved_count"])), "revenue": odoo.Num(r["revenue"]), "buyers": int(odoo.Num(r["buyer_count"])),
 			"started_at": odoo.Str(r["started_at"]), "ended_at": odoo.Str(r["ended_at"])}
